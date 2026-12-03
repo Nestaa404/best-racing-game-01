@@ -1,6 +1,7 @@
 // World rendering for LOCKSTEP GP: the canal water, the stone causeway, the asphalt
-// ribbon with kerbs and wet stone, surge arches, the lock gate, scenery, skid marks,
-// spray and the six cars. Everything is drawn with canvas paths — no image assets.
+// ribbon with kerbs and wet stone, surge arches, the lock gate, the pit lane, sector
+// lines, named-corner boards, scenery, skid marks, spray, the ten cars, the ghost
+// and six weathers. Everything is drawn with canvas paths — no image assets.
 import { gateStateAt, surgeStateAt } from './tracks.js';
 
 function ribbonPath(ctx, samples, half, closed = true) {
@@ -175,6 +176,142 @@ function drawCausewayAndRoad(ctx, race) {
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// Pit lane along the start straight: painted lane, boxes, tyre stacks, crew dots.
+function drawPitLane(ctx, race) {
+  const { track } = race;
+  const pit = track.pit;
+  const half = track.def.halfWidth;
+  ctx.save();
+  // Lane ribbon from entry (0.93) through the start to exit (0.07).
+  ctx.beginPath();
+  const steps = 46;
+  for (let i = 0; i <= steps; i++) {
+    const f = pit.entry + ((1 - pit.entry) + pit.exit) * (i / steps);
+    const s = track.samples[Math.floor(f * track.count) % track.count];
+    const x = s.x + s.nx * (pit.offset - pit.halfLane);
+    const y = s.y + s.ny * (pit.offset - pit.halfLane);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const f = pit.entry + ((1 - pit.entry) + pit.exit) * (i / steps);
+    const s = track.samples[Math.floor(f * track.count) % track.count];
+    ctx.lineTo(s.x + s.nx * (pit.offset + pit.halfLane), s.y + s.ny * (pit.offset + pit.halfLane));
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#454f5c';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Box markings + tyre stacks + a crew figure or two.
+  for (let bIdx = 0; bIdx < 5; bIdx++) {
+    const f = 0.965 + bIdx * 0.014;
+    const s = track.samples[Math.floor(f * track.count) % track.count];
+    ctx.save();
+    ctx.translate(s.x + s.nx * pit.offset, s.y + s.ny * pit.offset);
+    ctx.rotate(Math.atan2(s.ty, s.tx));
+    ctx.strokeStyle = 'rgba(255,217,77,0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-16, -pit.halfLane + 2, 32, pit.halfLane * 2 - 4);
+    ctx.fillStyle = '#14181f';
+    for (let tIdx = 0; tIdx < 3; tIdx++) {
+      ctx.beginPath();
+      ctx.arc(20, -8 + tIdx * 8, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = ['#ffd94d', '#40e0ff', '#ff8a7a', '#3dff8a', '#e8fff9'][bIdx];
+    ctx.fillRect(-3, -pit.halfLane - 7, 6, 7);
+    ctx.restore();
+  }
+  // PIT boards at entry and exit.
+  for (const [f, label] of [[pit.entry, 'PIT IN'], [pit.exit, 'PIT OUT']]) {
+    const s = track.samples[Math.floor(f * track.count) % track.count];
+    ctx.save();
+    ctx.translate(s.x + s.nx * (pit.offset + pit.halfLane + 16), s.y + s.ny * (pit.offset + pit.halfLane + 16));
+    ctx.rotate(Math.atan2(s.ty, s.tx));
+    ctx.fillStyle = '#ffd94d';
+    ctx.fillRect(-24, -10, 48, 20);
+    ctx.fillStyle = '#14181f';
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, 0, 4);
+    ctx.restore();
+  }
+  ctx.restore();
+  void half;
+}
+
+// Sector lines across the road at S1/S2/S3 boundaries, plus named-corner boards.
+function drawSectorsAndCorners(ctx, race) {
+  const { track } = race;
+  const half = track.def.halfWidth;
+  ctx.save();
+  track.sectors.forEach((s, i) => {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(Math.atan2(s.ty, s.tx));
+    ctx.fillStyle = ['#ffd94d', '#40e0ff', '#ff7ab0'][i];
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(-2.5, -half, 5, half * 2);
+    ctx.restore();
+    // Sector label stays upright so it reads from any approach angle.
+    ctx.save();
+    ctx.translate(s.x + s.nx * (-half - 16), s.y + s.ny * (-half - 16));
+    ctx.fillStyle = '#14181f';
+    ctx.fillRect(-16, -9, 32, 17);
+    ctx.fillStyle = ['#ffd94d', '#40e0ff', '#ff7ab0'][i];
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`S${i + 1}`, 0, 3.5);
+    ctx.restore();
+  });
+  for (const corner of track.corners) {
+    const s = corner.sample;
+    const off = (half + 30) * corner.side;
+    ctx.save();
+    ctx.translate(s.x + s.nx * off, s.y + s.ny * off);
+    ctx.fillStyle = '#20262f';
+    ctx.fillRect(-3, -2, 6, 14);
+    ctx.font = '700 10px system-ui, sans-serif';
+    const w = ctx.measureText(corner.name.toUpperCase()).width + 14;
+    ctx.fillStyle = 'rgba(10,18,28,0.88)';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -22, w, 17, 4);
+    ctx.fill();
+    ctx.strokeStyle = race.track.def.palette.accent;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#eef6fb';
+    ctx.textAlign = 'center';
+    ctx.fillText(corner.name.toUpperCase(), 0, -10);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// Slipstream streaks behind a car riding in another's wake.
+function drawSlipstream(ctx, race) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(160,230,255,0.55)';
+  ctx.lineWidth = 2;
+  for (const car of race.cars) {
+    if (!car.slipping) continue;
+    const fx = Math.cos(car.heading);
+    const fy = Math.sin(car.heading);
+    for (let i = -1; i <= 1; i++) {
+      const off = i * car.spec.width * 0.5;
+      const x0 = car.x + fx * car.spec.length * 0.7 - fy * off;
+      const y0 = car.y + fy * car.spec.length * 0.7 + fx * off;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + fx * (46 + Math.sin(race.time * 21 + i * 3) * 10), y0 + fy * (46 + Math.cos(race.time * 19 + i * 2) * 10));
+      ctx.stroke();
     }
   }
   ctx.restore();
@@ -493,18 +630,28 @@ export function drawCarBody(ctx, car, time) {
 
 function drawWeather(ctx, race, view) {
   const weather = race.track.def.weather;
-  if (weather === 'rain') {
+  if (weather === 'rain' || weather === 'storm') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(190,225,255,0.4)';
-    ctx.lineWidth = 1.4;
-    const t = race.time * 620;
-    for (let i = 0; i < 90; i++) {
+    const storm = weather === 'storm';
+    ctx.strokeStyle = storm ? 'rgba(200,235,255,0.55)' : 'rgba(190,225,255,0.4)';
+    ctx.lineWidth = storm ? 1.8 : 1.4;
+    const t = race.time * (storm ? 860 : 620);
+    const drops = storm ? 150 : 90;
+    for (let i = 0; i < drops; i++) {
       const x = ((i * 137 + t * 0.35) % (view.width + 60)) - 30;
       const y = ((i * 211 + t) % (view.height + 60)) - 30;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x - 4, y + 13);
+      ctx.lineTo(x - (storm ? 7 : 4), y + (storm ? 17 : 13));
       ctx.stroke();
+    }
+    // Storm lightning: a brief sky flash on a slow deterministic cycle.
+    if (storm) {
+      const cycle = race.time % 7;
+      if (cycle > 6.55 && cycle < 6.72) {
+        ctx.fillStyle = 'rgba(220,240,255,0.22)';
+        ctx.fillRect(0, 0, view.width, view.height);
+      }
     }
     ctx.restore();
   } else if (weather === 'dust') {
@@ -518,7 +665,53 @@ function drawWeather(ctx, race, view) {
       ctx.fill();
     }
     ctx.restore();
+  } else if (weather === 'fog') {
+    ctx.save();
+    for (let i = 0; i < 12; i++) {
+      const x = ((i * 263 + race.time * 22) % (view.width + 360)) - 180;
+      const y = (i * 149) % view.height;
+      const g = ctx.createRadialGradient(x, y, 10, x, y, 190);
+      g.addColorStop(0, 'rgba(220,235,240,0.16)');
+      g.addColorStop(1, 'rgba(220,235,240,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 210, 80, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (weather === 'night') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(4,8,20,0.28)';
+    ctx.fillRect(0, 0, view.width, view.height);
+    ctx.restore();
   }
+}
+
+// Headlight cones for night and fog racing.
+function drawHeadlights(ctx, race) {
+  const weather = race.track.def.weather;
+  if (weather !== 'night' && weather !== 'fog') return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const car of race.cars) {
+    const fx = Math.cos(car.heading);
+    const fy = Math.sin(car.heading);
+    const nx = -fy;
+    const ny = fx;
+    const x0 = car.x + fx * car.spec.length * 0.5;
+    const y0 = car.y + fy * car.spec.length * 0.5;
+    const g = ctx.createRadialGradient(x0, y0, 4, x0 + fx * 120, y0 + fy * 120, 150);
+    g.addColorStop(0, 'rgba(255,240,190,0.34)');
+    g.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + fx * 150 + nx * 52, y0 + fy * 150 + ny * 52);
+    ctx.lineTo(x0 + fx * 150 - nx * 52, y0 + fy * 150 - ny * 52);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawSpeedLines(ctx, race, view) {
@@ -550,6 +743,8 @@ export function drawWorld(ctx, race, view) {
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.x, -cam.y);
   drawCausewayAndRoad(ctx, race);
+  drawPitLane(ctx, race);
+  drawSectorsAndCorners(ctx, race);
   drawStartLine(ctx, race);
   for (const surge of race.track.surges) drawSurgeArch(ctx, race, surge);
   drawLockGate(ctx, race);
@@ -561,8 +756,30 @@ export function drawWorld(ctx, race, view) {
   }
   drawSkidmarks(ctx, race);
   drawParticles(ctx, race);
+  drawSlipstream(ctx, race);
+  // The best-lap ghost: translucent, no collision, always honest.
+  if (race.ghostPos && race.state !== 'menu') {
+    const p = race.player;
+    const ghostCar = {
+      spec: p.spec,
+      paint: { body: '#7fe8ff', trim: '#eaffff', accent: '#1c6e8a' },
+      x: race.ghostPos.x,
+      y: race.ghostPos.y,
+      heading: race.ghostPos.heading,
+      steerVis: 0,
+      number: p.number,
+      isPlayer: false,
+      name: 'GHOST',
+    };
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    drawCarBody(ctx, ghostCar, race.time);
+    ctx.restore();
+  }
   const ordered = [...race.cars].sort((a, b) => a.y - b.y);
-  for (const car of ordered) drawCarBody(ctx, car, race.time);
+  for (const car of ordered) if (!car.isPlayer) drawCarBody(ctx, car, race.time);
+  drawCarBody(ctx, race.player, race.time);
+  drawHeadlights(ctx, race);
   ctx.restore();
   drawWeather(ctx, race, view);
   drawSpeedLines(ctx, race, view);
@@ -609,6 +826,23 @@ export function drawTrackShape(ctx, track, x, y, w, h, cars) {
   ctx.beginPath();
   ctx.arc(px(st.x), py(st.y), 4, 0, Math.PI * 2);
   ctx.fill();
+  // Sector ticks and the pit entry on the map.
+  if (track.sectors) {
+    track.sectors.forEach((s, i) => {
+      if (i === 0) return;
+      ctx.fillStyle = ['#ffd94d', '#40e0ff', '#ff7ab0'][i];
+      ctx.beginPath();
+      ctx.arc(px(s.x), py(s.y), 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  if (track.pit) {
+    const ps = track.samples[Math.floor(track.pit.entry * track.count) % track.count];
+    ctx.fillStyle = '#ffd94d';
+    ctx.font = '800 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PIT', px(ps.x + ps.nx * track.pit.offset), py(ps.y + ps.ny * track.pit.offset) - 4);
+  }
   if (cars) {
     for (const car of cars) {
       ctx.fillStyle = car.isPlayer ? '#ffd94d' : car.paint.body;

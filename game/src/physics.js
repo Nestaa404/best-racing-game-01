@@ -1,6 +1,8 @@
 // Car physics for LOCKSTEP GP: a velocity-vector model split into forward and lateral
 // parts. Grip bleeds the lateral part away; the handbrake loosens that grip so the car
-// drifts, and drifting charges the boost that the surge gates and pads top up.
+// drifts, and drifting charges the boost that the surge gates and pads top up. Garage
+// upgrades arrive as car.mods multipliers, the slipstream as env.slip, and worn tyres
+// bleed grip through env.gripMul (the wear itself is tracked by the race).
 export function createCar(spec, paint, name, isPlayer, number) {
   return {
     spec,
@@ -40,6 +42,29 @@ export function createCar(spec, paint, name, isPlayer, number) {
     aiLine: 0,
     aiSkill: 1,
     wrongWay: 0,
+    // v2 systems: garage mods, tyre wear, slipstream, pit service, race stats.
+    mods: { top: 1, accel: 1, grip: 1, boost: 1, wear: 1, charge: 1 },
+    tyreWear: 0,
+    slipping: false,
+    slipTime: 0,
+    inPit: false,
+    pitServiceT: 0,
+    pitStops: 0,
+    pitting: false,
+    shortcutUses: 0,
+    onShortcut: false,
+    sectorIdx: 0,
+    sectorStart: 0,
+    sectors: [0, 0, 0],
+    bestSectors: [0, 0, 0],
+    lastSector: 0,
+    lastSectorDelta: 0,
+    purpleSectors: 0,
+    cleanLaps: 0,
+    lapOffroadT: 0,
+    positionsGained: 0,
+    startPosition: 0,
+    surgeHits: 0,
   };
 }
 
@@ -58,24 +83,28 @@ export function stepCar(car, input, dt, env) {
   let vf = car.vx * fx + car.vy * fy;
   let vl = car.vx * nx + car.vy * ny;
 
+  const mods = car.mods || { top: 1, accel: 1, grip: 1, boost: 1, wear: 1, charge: 1 };
   car.boosting = Boolean(input.boost) && car.boostCharge > 0.5 && vf > 30;
   if (car.boosting) car.boostCharge = Math.max(0, car.boostCharge - 36 * dt);
-  const topSpeed = spec.topSpeed + (car.boosting ? 96 : 0);
+  // Slipstream: tucked behind a rival the air does some of the work.
+  const slipBonus = env.slip ? 20 : 0;
+  const topSpeed = spec.topSpeed * mods.top + (car.boosting ? 96 : 0) + slipBonus;
 
   if (input.throttle > 0) {
-    const pull = spec.accel * input.throttle * (vf < topSpeed ? 1 - Math.max(0, vf) / (topSpeed * 1.35) : 0);
+    const pull = spec.accel * mods.accel * input.throttle * (vf < topSpeed ? 1 - Math.max(0, vf) / (topSpeed * 1.35) : 0);
     vf += Math.max(0, pull) * dt;
   } else if (input.throttle < 0) {
     if (vf > 12) vf -= spec.brake * dt;
     else vf = Math.max(-70, vf - 90 * dt);
   }
-  if (car.boosting) vf += spec.boostPower * dt;
+  if (car.boosting) vf += spec.boostPower * mods.boost * dt;
+  if (env.slip && vf > 120) vf += 85 * dt;
   if (env.surge) vf += 320 * dt;
   // Rolling drag, heavier off the causeway and heaviest in the canal water.
   vf -= vf * 0.32 * env.dragMul * dt;
   if (vf > topSpeed) vf -= (vf - topSpeed) * 1.6 * dt;
 
-  const grip = spec.grip * env.gripMul * (input.handbrake ? 0.15 : 1);
+  const grip = spec.grip * mods.grip * env.gripMul * (input.handbrake ? 0.15 : 1);
   vl *= Math.exp(-grip * dt);
   if (input.handbrake && vf > 60) vf -= 55 * dt;
 
@@ -100,7 +129,7 @@ export function stepCar(car, input, dt, env) {
   if (car.drifting) {
     car.driftTime += dt;
     car.driftScore += Math.abs(car.slip) * car.speed * dt * 0.9;
-    car.boostCharge = Math.min(100, car.boostCharge + dt * (13 + Math.abs(car.slip) * 26));
+    car.boostCharge = Math.min(100, car.boostCharge + dt * (13 + Math.abs(car.slip) * 26) * mods.charge);
   } else if (wasDrifting && car.driftTime > 0.7) {
     car.driftTime = 0;
   } else {

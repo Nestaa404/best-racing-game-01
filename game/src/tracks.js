@@ -1,6 +1,7 @@
-// The three canal circuits of LOCKSTEP GP. Each track is a closed Catmull-Rom spline
-// sampled into a centreline; wet-stone zones, surge pads, the lock-gate shortcut and
-// seeded scenery all hang off those samples so physics, AI and rendering agree.
+// The six canal circuits of LOCKSTEP GP, each with six named corners (36 in all).
+// Each track is a closed Catmull-Rom spline sampled into a centreline; wet-stone
+// zones, surge pads, the lock-gate shortcut, sector splits, the pit lane and seeded
+// scenery all hang off those samples so physics, AI and rendering agree.
 import { makeRng } from './random.js';
 
 export const TRACK_DEFS = [
@@ -9,7 +10,7 @@ export const TRACK_DEFS = [
     name: 'KESTREL CUT',
     sub: 'Wide causeway · first lock gate',
     weather: 'clear',
-    parLap: 24,
+    parLap: 22, // tuned against the 10-car field's best laps
     halfWidth: 62,
     gatePeriod: 16,
     palette: {
@@ -26,13 +27,14 @@ export const TRACK_DEFS = [
     pads: [[0.18, 0.205], [0.78, 0.805]],
     shortcut: { from: 0.345, to: 0.515 },
     surges: [0.30, 0.66],
+    corners: ['Kestrel Rise', 'Lockmaster Bend', 'Causeway Kink', 'Sluice Hairpin', 'Reedwater Sweep', 'Home Straight'],
   },
   {
     id: 'heron',
     name: 'HERON SLUICE',
     sub: 'Rain-slick stone · tight switchbacks',
     weather: 'rain',
-    parLap: 30,
+    parLap: 29,
     halfWidth: 54,
     gatePeriod: 14,
     palette: {
@@ -49,13 +51,14 @@ export const TRACK_DEFS = [
     pads: [[0.28, 0.305], [0.88, 0.905]],
     shortcut: { from: 0.555, to: 0.695 },
     surges: [0.24, 0.60],
+    corners: ['Heron Drop', 'Sluicegate S', 'Rainline Bend', 'Marsh Chicane', 'Weir Hairpin', 'Gullwing Curve'],
   },
   {
     id: 'ochre',
     name: 'OCHRE BASIN',
     sub: 'Dusk dust · long straights, one hairpin',
     weather: 'dust',
-    parLap: 23,
+    parLap: 21,
     halfWidth: 58,
     gatePeriod: 18,
     palette: {
@@ -71,8 +74,83 @@ export const TRACK_DEFS = [
     pads: [[0.12, 0.145], [0.47, 0.495], [0.90, 0.925]],
     shortcut: { from: 0.415, to: 0.545 },
     surges: [0.36, 0.72],
+    corners: ['Ochre Straight', 'Kiln Bend', 'Basin Hairpin', 'Dustdevil Kink', 'Quarry Sweep', 'Ember Curve'],
+  },
+  {
+    id: 'cinder',
+    name: 'CINDER LOCK',
+    sub: 'Night race · headlights on the lock water',
+    weather: 'night',
+    parLap: 23,
+    halfWidth: 56,
+    gatePeriod: 15,
+    palette: {
+      water: '#0d1b33', waterDeep: '#081226', stone: '#5d6878', stoneDark: '#454f5e',
+      road: '#2a313d', roadEdge: '#d8e6f2', kerbA: '#ffb03a', kerbB: '#eef3f7',
+      grass: '#2c4234', wet: '#1c2431', sky: '#050a14', accent: '#ffd94d',
+    },
+    points: [
+      [400, 780], [620, 360], [1050, 280], [1480, 420], [1900, 320], [2060, 640],
+      [1800, 880], [2000, 1140], [1560, 1300], [1120, 1160], [720, 1310], [420, 1120],
+    ],
+    wet: [[0.30, 0.38]],
+    pads: [[0.16, 0.185], [0.58, 0.605], [0.84, 0.865]],
+    shortcut: { from: 0.455, to: 0.60 },
+    surges: [0.22, 0.70],
+    corners: ['Cinder Gate', 'Lantern Bend', 'Midnight S', 'Ember Hairpin', 'Starboard Sweep', 'Locklight Curve'],
+  },
+  {
+    id: 'mistral',
+    name: 'MISTRAL FOG',
+    sub: 'Sea fog · brake by the lamps, trust the line',
+    weather: 'fog',
+    parLap: 24,
+    halfWidth: 60,
+    gatePeriod: 17,
+    palette: {
+      water: '#33505e', waterDeep: '#223a46', stone: '#8b98a0', stoneDark: '#6c7a83',
+      road: '#3c454e', roadEdge: '#eef4f6', kerbA: '#2ec4b6', kerbB: '#f4f8f8',
+      grass: '#43614c', wet: '#2e3942', sky: '#101c22', accent: '#7ff0dd',
+    },
+    points: [
+      [380, 720], [540, 340], [980, 240], [1400, 380], [1760, 260], [2060, 500],
+      [1920, 820], [2080, 1080], [1680, 1260], [1240, 1120], [820, 1300], [480, 1180],
+      [330, 960],
+    ],
+    wet: [[0.20, 0.28], [0.66, 0.74]],
+    pads: [[0.34, 0.365], [0.80, 0.825]],
+    shortcut: { from: 0.50, to: 0.645 },
+    surges: [0.28, 0.62],
+    corners: ['Foghorn Rise', 'Mistral Bend', 'Blind Sluice', 'Lighthouse Hairpin', 'Pale Sweep', 'Harbour Curve'],
+  },
+  {
+    id: 'tempest',
+    name: 'TEMPEST REACH',
+    sub: 'Storm surge · standing water, wild lock timing',
+    weather: 'storm',
+    parLap: 30,
+    halfWidth: 54,
+    gatePeriod: 13,
+    palette: {
+      water: '#14344c', waterDeep: '#0c2438', stone: '#6e7d8c', stoneDark: '#54626f',
+      road: '#2f3944', roadEdge: '#d5e2ec', kerbA: '#40e0ff', kerbB: '#eef6fb',
+      grass: '#2f4d3a', wet: '#202b37', sky: '#08121e', accent: '#40e0ff',
+    },
+    points: [
+      [360, 800], [580, 380], [900, 300], [1240, 520], [1600, 320], [1980, 440],
+      [2040, 760], [1720, 940], [1980, 1180], [1520, 1320], [1060, 1140], [700, 1330],
+      [400, 1140], [300, 960],
+    ],
+    wet: [[0.08, 0.22], [0.42, 0.56], [0.72, 0.84]],
+    pads: [[0.26, 0.285], [0.86, 0.885]],
+    shortcut: { from: 0.545, to: 0.685 },
+    surges: [0.20, 0.58],
+    corners: ['Tempest Drop', 'Surgegate S', 'Lightning Bend', 'Breakwater Chicane', 'Gale Hairpin', 'Thunder Curve'],
   },
 ];
+
+// Championship runs the six circuits in this order.
+export const CHAMPIONSHIP_ORDER = ['kestrel', 'heron', 'ochre', 'cinder', 'mistral', 'tempest'];
 
 const SAMPLE_COUNT = 720;
 
@@ -199,6 +277,28 @@ export function buildTrack(def, seed) {
     minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x);
     minY = Math.min(minY, s.y); maxY = Math.max(maxY, s.y);
   }
+  // Named corners: the sharpest sample in each sixth of the lap carries the name,
+  // and a trackside board marks it in the world.
+  const corners = (def.corners || []).map((name, ci) => {
+    const from = Math.floor((ci / 6) * SAMPLE_COUNT);
+    const to = Math.floor(((ci + 1) / 6) * SAMPLE_COUNT);
+    let best = samples[from];
+    for (let i = from; i < to; i++) {
+      if (Math.abs(samples[i].curve) > Math.abs(best.curve)) best = samples[i];
+    }
+    return { name, sample: best, frac: best.frac, side: best.curve >= 0 ? -1 : 1 };
+  });
+  // Sector splits at the thirds of the lap.
+  const sectors = [0, 1 / 3, 2 / 3].map((frac) => samples[Math.floor(frac * SAMPLE_COUNT) % SAMPLE_COUNT]);
+  // Pit lane: a service strip along the start straight, on the +normal side.
+  // Entry at frac 0.93, boxes around the start line, exit at frac 0.07.
+  const pit = {
+    entry: 0.93,
+    exit: 0.07,
+    offset: def.halfWidth + 17,
+    halfLane: 15,
+    boxFrac: 0.995,
+  };
   return {
     def,
     samples,
@@ -209,9 +309,27 @@ export function buildTrack(def, seed) {
     gate,
     surges,
     scenery,
+    corners,
+    sectors,
+    pit,
     bounds: { minX, minY, maxX, maxY },
     start: samples[0],
   };
+}
+
+// Is this nearest-track reading inside the pit lane corridor?
+export function inPitLane(track, near) {
+  const pit = track.pit;
+  const f = near.frac;
+  const inWindow = f >= pit.entry || f <= pit.exit;
+  if (!inWindow) return false;
+  return near.lateral > track.def.halfWidth - 8 && near.lateral < pit.offset + pit.halfLane + 6;
+}
+
+// A point in the pit lane at a lap fraction (for AI aim and rendering).
+export function pitPointAt(track, frac) {
+  const s = track.samples[Math.floor(frac * track.count) % track.count];
+  return { x: s.x + s.nx * track.pit.offset, y: s.y + s.ny * track.pit.offset, sample: s };
 }
 
 // Lock gate cycle: green (open) -> amber (closing) -> red (shut), repeating.

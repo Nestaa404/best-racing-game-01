@@ -1,8 +1,9 @@
 // Rival drivers for LOCKSTEP GP. Each one steers for a point on the racing line,
 // brakes for the bend it can see coming, drifts the sharp ones, spends boost on the
-// straights and dives for the lock-gate shortcut while the light is green. A whisper
-// of rubber-banding keeps the field honest without making it fake.
-import { gateStateAt, sampleAtProgress } from './tracks.js';
+// straights, dives for the lock-gate shortcut while the light is green, rides the
+// slipstream before slingshotting past, and pits for fresh tyres when the wear
+// bites. A whisper of rubber-banding keeps the field honest without making it fake.
+import { gateStateAt, pitPointAt, sampleAtProgress } from './tracks.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -26,6 +27,14 @@ function curveAhead(track, progress, span) {
 export function aimPoint(car, track, time) {
   const look = 13 + car.speed * 0.055;
   const wanted = car.progress + look;
+  // Pit call: worn tyres send the car down the pit lane on the start straight.
+  if (car.pitting) {
+    const f = ((wanted % track.count) + track.count) % track.count / track.count;
+    if (f >= 0.86 || f <= 0.12) {
+      const p = pitPointAt(track, f);
+      return { x: p.x, y: p.y, shortcut: false, pit: true };
+    }
+  }
   const fromP = track.def.shortcut.from * track.count;
   const toP = track.def.shortcut.to * track.count;
   const gate = gateStateAt(track, time);
@@ -79,7 +88,12 @@ export function driveAI(car, track, race, dt) {
   let targetSpeed = car.spec.topSpeed * clamp(1.06 - curve * 0.88, 0.3, 1.0);
   targetSpeed *= car.aiSkill;
   if (car.surface === 'wet') targetSpeed *= 0.8;
+  if (car.tyreWear > 65) targetSpeed *= 0.94;
   if (car.offroad) targetSpeed = Math.min(targetSpeed, 140);
+  // Pit lane speed limit, and the worn-tyre pit call itself.
+  if (car.inPit) targetSpeed = Math.min(targetSpeed, 58);
+  if (!car.isPlayer && car.tyreWear > 62 && car.lap >= 2 && !car.finished && car.pitStops === 0) car.pitting = true;
+  if (car.tyreWear < 20) car.pitting = false;
   // Gentle rubber-band around the player so the pack stays a race, not a parade.
   if (!car.isPlayer && race.player) {
     const gap = race.player.totalProgress - car.totalProgress;
@@ -90,7 +104,9 @@ export function driveAI(car, track, race, dt) {
   else if (car.forwardSpeed > targetSpeed + 10) throttle = -1;
   else if (car.forwardSpeed > targetSpeed - 6) throttle = 0.25;
   const handbrake = curve > 0.5 && car.forwardSpeed > targetSpeed * 1.14 && car.aiSkill > 0.94;
-  const boost = curve < 0.14 && car.boostCharge > 55 && car.forwardSpeed > 180 && Math.abs(diff) < 0.18 && !trafficBrake;
+  // Slingshot: after riding the slipstream, spend boost and pull out to pass.
+  const slingshot = car.slipping && car.slipTime > 1.1 && car.boostCharge > 30;
+  const boost = (curve < 0.14 && car.boostCharge > 55 && car.forwardSpeed > 180 && Math.abs(diff) < 0.18 && !trafficBrake) || slingshot;
   // Stuck or facing the wrong way: crawl back toward the centreline.
   if (car.speed < 16 && race.time > 2) {
     const s = sampleAtProgress(track, car.progress + 4);
