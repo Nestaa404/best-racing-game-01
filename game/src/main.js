@@ -2,7 +2,7 @@
 // garage and race input, steps the simulation at a fixed rate, plays the procedural
 // audio cues and draws the world plus screens. Screenshot mode (?shot=...) stages a
 // scene, renders it and raises window.__shotReady for the capture script.
-import { CARS, MODES, STEP, UPGRADES, VIEW } from './config.js';
+import { CARS, MODES, PAINTS, STEP, UPGRADES, VIEW } from './config.js';
 import { createAudio } from './audio.js';
 import { drawDebrief, drawHud, drawMenu, drawUpgrade, menuRegions, upgradeRegions } from './hud.js';
 import { createInput } from './input.js';
@@ -28,7 +28,8 @@ function freshSeason() {
     medals: {},
     contractsDone: 0,
     credits: 120,
-    upgrades: { engine: 0, tyres: 0, boost: 0 },
+    upgrades: { engine: 0, tyres: 0, boost: 0, aero: 0, brakes: 0, armour: 0 },
+    paint: 0,
     round: 0,
     active: false,
   };
@@ -59,12 +60,9 @@ function currentMode() {
 
 function buildRace(demo) {
   race = createRace(TRACK_DEFS[ui.trackIndex], CARS[ui.carIndex], seed, demo, {
-    mode: demo ? 'sprint' : currentMode(),
-    season: ui.season,
-    round: ui.season.round,
+    mode: demo ? 'sprint' : currentMode(), season: ui.season, round: ui.season.round,
   });
-  seenEvents = 0;
-  ui.paused = false;
+  seenEvents = 0; ui.paused = false;
   return race;
 }
 
@@ -82,7 +80,7 @@ function startRace() {
   }
   buildRace(false);
   startCountdown(race);
-  const laps = currentMode() === 'timetrial' ? 'Three laps against your own ghost.' : 'Three laps against nine rivals.';
+  const laps = currentMode() === 'timetrial' ? 'Three laps against your own ghost.' : 'Three laps against eleven rivals.';
   status.textContent = `Race starting on ${race.trackDef.name}. ${laps}`;
 }
 
@@ -104,7 +102,7 @@ function openGarage(from) {
   ui.upgradeFrom = from;
   ui.upgradeFocus = { line: 0, tier: ui.season.upgrades[UPGRADES[0].id] || 0 };
   race.state = STATE_UPGRADE;
-  status.textContent = 'Garage. Spend credits on engine, tyre and boost upgrades.';
+  status.textContent = 'Garage. Spend credits on eighteen upgrades across six lines, and pick a paint.';
 }
 
 function closeGarage() {
@@ -113,8 +111,7 @@ function closeGarage() {
 }
 
 function buyUpgrade(lineIdx, tierIdx) {
-  const line = UPGRADES[lineIdx];
-  const owned = ui.season.upgrades[line.id] || 0;
+  const line = UPGRADES[lineIdx], owned = ui.season.upgrades[line.id] || 0;
   if (tierIdx !== owned) return false;
   const tier = line.tiers[tierIdx];
   if (!tier || ui.season.credits < tier.cost) return false;
@@ -133,12 +130,10 @@ if (shot) {
   race = ui.shotRace || race;
 }
 
+// Chase view: the player car sits large at the bottom centre, so mouse
+// steering is measured from there.
 function carScreenPos() {
-  const cam = race.camera;
-  return {
-    x: (race.player.x - cam.x) * cam.zoom + VIEW.width / 2,
-    y: (race.player.y - cam.y) * cam.zoom + VIEW.height / 2,
-  };
+  return { x: VIEW.width / 2, y: VIEW.height - 130 };
 }
 
 function handleMenuPressed(pressed) {
@@ -147,14 +142,11 @@ function handleMenuPressed(pressed) {
   if (pressed.has('arrowdown') || pressed.has('s')) ui.carIndex = (ui.carIndex + 1) % CARS.length;
   if (pressed.has('arrowup') || pressed.has('w')) ui.carIndex = (ui.carIndex + CARS.length - 1) % CARS.length;
   if (pressed.has('c')) ui.modeIndex = (ui.modeIndex + 1) % MODES.length;
+  if (pressed.has('p')) ui.season.paint = ((ui.season.paint || 0) + 1) % 10;
   if (pressed.has('h')) ui.help = !ui.help;
   if (pressed.has('m')) audio.toggleMute();
   if (pressed.has('g')) { audio.unlock(); openGarage('menu'); return; }
-  if (pressed.has('enter')) {
-    audio.unlock();
-    startRace();
-    return;
-  }
+  if (pressed.has('enter')) { audio.unlock(); startRace(); return; }
   if (pressed.has('mouse')) {
     audio.unlock();
     const { mouseX, mouseY } = input.state;
@@ -162,13 +154,14 @@ function handleMenuPressed(pressed) {
       if (mouseX < region.x || mouseX > region.x + region.w || mouseY < region.y || mouseY > region.y + region.h) continue;
       if (region.id.startsWith('track')) ui.trackIndex = Number(region.id.slice(5));
       else if (region.id.startsWith('car')) ui.carIndex = Number(region.id.slice(3));
+      else if (region.id.startsWith('paint')) ui.season.paint = Number(region.id.slice(5));
       else if (region.id.startsWith('mode')) ui.modeIndex = Number(region.id.slice(4));
       else if (region.id === 'start') { startRace(); return; }
       else if (region.id === 'garage') { openGarage('menu'); return; }
       else if (region.id === 'help') ui.help = !ui.help;
     }
   }
-  if (race.trackDef !== TRACK_DEFS[ui.trackIndex] || race.player.spec !== CARS[ui.carIndex]) {
+  if (race.trackDef !== TRACK_DEFS[ui.trackIndex] || race.player.spec !== CARS[ui.carIndex] || race.player.paint !== PAINTS[ui.season.paint || 0]) {
     const keepTime = race.time;
     buildRace(true);
     race.time = keepTime;
@@ -177,6 +170,7 @@ function handleMenuPressed(pressed) {
 
 function handleUpgradePressed(pressed) {
   const f = ui.upgradeFocus;
+  if (pressed.has('p')) ui.season.paint = ((ui.season.paint || 0) + 1) % 10;
   if (pressed.has('arrowleft') || pressed.has('a')) f.line = (f.line + UPGRADES.length - 1) % UPGRADES.length;
   if (pressed.has('arrowright') || pressed.has('d')) f.line = (f.line + 1) % UPGRADES.length;
   if (pressed.has('arrowup') || pressed.has('w')) f.tier = Math.max(0, f.tier - 1);
@@ -191,6 +185,7 @@ function handleUpgradePressed(pressed) {
     for (const region of upgradeRegions(VIEW)) {
       if (mouseX < region.x || mouseX > region.x + region.w || mouseY < region.y || mouseY > region.y + region.h) continue;
       if (region.id === 'upg-done') { closeGarage(); return; }
+      if (region.id.startsWith('paint')) { ui.season.paint = Number(region.id.slice(5)); continue; }
       const [, lineId, tierStr] = region.id.split('-');
       const lineIdx = UPGRADES.findIndex((u) => u.id === lineId);
       f.line = lineIdx;
@@ -207,45 +202,31 @@ function handleRacePressed(pressed) {
     else if (race.state === STATE_DEBRIEF) { toMenu(); return; }
   }
   if (pressed.has('r') && race.state !== STATE_MENU) {
-    if (race.mode === 'championship') {
-      ui.trackIndex = championshipTrackIndex(race.round);
-      buildRace(false);
-      startCountdown(race);
-    } else {
-      startRace();
-    }
+    if (race.mode === 'championship') { ui.trackIndex = championshipTrackIndex(race.round); buildRace(false); startCountdown(race); }
+    else startRace();
     return;
   }
-  if (pressed.has('q') && ui.paused) {
-    toMenu();
-    return;
-  }
+  if (pressed.has('q') && ui.paused) { toMenu(); return; }
   if (race.state === STATE_DEBRIEF) {
     if (pressed.has('enter')) {
       if (race.mode === 'championship' && race.round < 5) openGarage('championship');
       else toMenu();
       return;
     }
-    if (pressed.has('g')) { openGarage('menu'); return; }
+    if (pressed.has('g')) openGarage('menu');
   }
 }
 
 function playEventAudio() {
   while (seenEvents < race.events.length) {
-    const e = race.events[seenEvents];
-    seenEvents++;
+    const e = race.events[seenEvents++];
     if (e.type === 'count') audio.countdown(race.countdownStage);
-    else if (e.type === 'surge') audio.surge();
-    else if (e.type === 'gate') audio.gate();
+    else if (e.type === 'surge' || e.type === 'sector' || e.type === 'chain') audio.surge();
+    else if (e.type === 'gate' || e.type === 'pit') audio.gate();
     else if (e.type === 'lap') audio.lap();
-    else if (e.type === 'sector') audio.surge();
-    else if (e.type === 'pit') audio.gate();
     else if (e.type === 'finish') audio.finish();
   }
-  if (race.player.scrape > 0.9 && race.time - lastScrapeAt > 0.3) {
-    lastScrapeAt = race.time;
-    audio.scrape();
-  }
+  if (race.player.scrape > 0.9 && race.time - lastScrapeAt > 0.3) { lastScrapeAt = race.time; audio.scrape(); }
 }
 
 function render() {

@@ -42,15 +42,13 @@ export function createInput(canvas, view) {
   window.addEventListener('pointerup', () => { state.mouseDown = false; });
 
   function read(carScreen, carHeading) {
-    let throttle = 0;
-    let steer = 0;
+    let throttle = 0, steer = 0;
     if (keys.has('w') || keys.has('arrowup')) throttle += 1;
     if (keys.has('s') || keys.has('arrowdown')) throttle -= 1;
     if (keys.has('a') || keys.has('arrowleft')) steer -= 1;
     if (keys.has('d') || keys.has('arrowright')) steer += 1;
     if (state.mouseDown && carScreen) {
-      const dx = state.mouseX - carScreen.x;
-      const dy = state.mouseY - carScreen.y;
+      const dx = state.mouseX - carScreen.x, dy = state.mouseY - carScreen.y;
       if (Math.hypot(dx, dy) > 24) {
         let diff = Math.atan2(dy, dx) - carHeading;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -59,10 +57,8 @@ export function createInput(canvas, view) {
         if (throttle === 0) throttle = 1;
       }
     }
-    state.throttle = throttle;
-    state.steer = steer;
-    state.handbrake = keys.has(' ');
-    state.boost = keys.has('shift');
+    state.throttle = throttle; state.steer = steer;
+    state.handbrake = keys.has(' '); state.boost = keys.has('shift');
     return state;
   }
 

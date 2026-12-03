@@ -1,743 +1,481 @@
-// Screens and instruments for LOCKSTEP GP: the title menu (modes, six circuits,
-// garage, contracts, championship table), the race HUD (position, sector splits,
-// tyre wear, ghost delta, slipstream, standings tower, minimap, speedometer), the
-// countdown lights, event banners, the finish debrief with points, medals and
-// contracts, and the between-races upgrade garage.
-import { CARS, MEDALS, MODES, POINTS, RACE_LAPS, UPGRADES, formatDelta, formatGap, formatTime, speedKmh } from './config.js';
-import { drawCarBody, drawTrackShape } from './render.js';
+// Screens and instruments: the title menu (modes, six circuits, six cars, ten
+// paints, hero car, contracts, 12-driver championship table, 16 medals), the
+// race HUD (position, sector splits, drift chain meter, damage/tyre bars,
+// ghost delta, slipstream, 12-car standings, minimap, telemetry panel with
+// gear, RPM, throttle/brake, lateral G, tyre temperature), countdown lights,
+// banners, the debrief with telemetry strip, and the 18-upgrade garage.
+import { CARS, MEDALS, MODES, PAINTS, POINTS, RACE_LAPS, UPGRADES, formatDelta, formatGap, formatTime, speedKmh } from './config.js';
+import { drawCarHero, drawCarRear, drawTrackShape } from './render.js';
 import { gateStateAt } from './tracks.js';
 import { seasonStandings } from './race.js';
 
-const INK = '#eef6fb';
-const DIM = 'rgba(220,236,246,0.72)';
-const GOLD = '#ffd94d';
-const GREEN = '#3dff8a';
-const RED = '#ff4d4d';
-const CYAN = '#40e0ff';
+const INK = '#eef6fb', DIM = 'rgba(220,236,246,0.72)', GOLD = '#ffd94d', GREEN = '#3dff8a', RED = '#ff4d4d', CYAN = '#40e0ff', ORANGE = '#ffb03a';
 
-function panel(ctx, x, y, w, h, fill = 'rgba(10,18,28,0.78)') {
-  ctx.save();
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 12);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  ctx.restore();
+function panel(ctx, x, y, w, h, fill = 'rgba(10,18,28,0.8)') {
+  ctx.save(); ctx.fillStyle = fill;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore();
 }
-
 function text(ctx, str, x, y, size, color = INK, align = 'left', weight = 800) {
-  ctx.save();
-  ctx.font = `${weight} ${size}px system-ui, sans-serif`;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.fillText(str, x + 1.5, y + 1.5);
-  ctx.fillStyle = color;
-  ctx.fillText(str, x, y);
-  ctx.restore();
+  ctx.save(); ctx.font = `${weight} ${size}px system-ui, sans-serif`; ctx.textAlign = align;
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillText(str, x + 1.5, y + 1.5);
+  ctx.fillStyle = color; ctx.fillText(str, x, y); ctx.restore();
 }
-
-function chip(ctx, str, x, y, accent) {
-  ctx.save();
-  ctx.font = '800 11.5px system-ui, sans-serif';
+function chip(ctx, str, x, y) {
+  ctx.save(); ctx.font = '800 11.5px system-ui, sans-serif';
   const w = ctx.measureText(str).width + 18;
-  ctx.fillStyle = 'rgba(10,18,28,0.82)';
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, 23, 11);
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.fillStyle = INK;
-  ctx.textAlign = 'center';
-  ctx.fillText(str, x + w / 2, y + 16);
-  ctx.restore();
+  ctx.fillStyle = 'rgba(10,18,28,0.85)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, 23, 11); ctx.fill();
+  ctx.strokeStyle = 'rgba(127,212,255,0.7)'; ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.fillText(str, x + w / 2, y + 16); ctx.restore();
   return w;
 }
-
 function bar(ctx, x, y, w, h, frac, color) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, h / 2);
-  ctx.fill();
+  ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
   ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(x, y, Math.max(0, Math.min(1, frac)) * w, h, h / 2);
-  ctx.fill();
-  ctx.restore();
+  ctx.beginPath(); ctx.roundRect(x, y, Math.max(0, Math.min(1, frac)) * w, h, h / 2); ctx.fill(); ctx.restore();
+}
+function selStroke(ctx, x, y, w, h) {
+  ctx.save(); ctx.strokeStyle = GOLD; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.stroke(); ctx.restore();
+}
+function statPips(ctx, x, y, label, v) {
+  text(ctx, label, x, y + 3, 9, DIM, 'left', 700);
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = i < v ? GOLD : 'rgba(255,255,255,0.18)'; ctx.fillRect(x + 30 + i * 12, y - 4, 9, 5.5); }
+}
+function paintSwatches(ctx, x0, y, current) {
+  PAINTS.forEach((p, i) => {
+    const x = x0 + i * 40, selected = i === current;
+    ctx.save(); ctx.fillStyle = p.body;
+    ctx.beginPath(); ctx.roundRect(x, y, 34, 30, 7); ctx.fill();
+    ctx.fillStyle = p.trim; ctx.fillRect(x + 4, y + 19, 26, 4);
+    ctx.strokeStyle = selected ? GOLD : 'rgba(255,255,255,0.25)'; ctx.lineWidth = selected ? 3 : 1.2;
+    ctx.beginPath(); ctx.roundRect(x, y, 34, 30, 7); ctx.stroke(); ctx.restore();
+  });
+}
+function rowHi(ctx, x, y, w) {
+  ctx.save(); ctx.fillStyle = 'rgba(255,217,77,0.15)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, 20, 7); ctx.fill(); ctx.restore();
 }
 
-// ---- Menu layout (1280x720) -------------------------------------------------
-const TRACK_X = 44;
-const TRACK_Y = 296;
-const TRACK_W = 246;
-const TRACK_H = 94;
-const CAR_Y = 516;
-const MODE_Y = 216;
-const RIGHT_X = 828;
-const RIGHT_W = 408;
+// ---- Menu -------------------------------------------------------------------
+const TRACK_X = 44, CARD_W = 246, MODE_Y = 192, TRACK_Y = 268, TRACK_H = 80, CAR_Y = 456, CAR_H = 62, PAINT_Y = 596, RIGHT_X = 828, RIGHT_W = 408;
 
 export function menuRegions(view) {
   const regions = [];
   for (let i = 0; i < 6; i++) {
-    regions.push({ id: `track${i}`, x: TRACK_X + (i % 3) * (TRACK_W + 8), y: TRACK_Y + Math.floor(i / 3) * (TRACK_H + 8), w: TRACK_W, h: TRACK_H });
+    regions.push({ id: `track${i}`, x: TRACK_X + (i % 3) * (CARD_W + 8), y: TRACK_Y + Math.floor(i / 3) * (TRACK_H + 8), w: CARD_W, h: TRACK_H });
+    regions.push({ id: `car${i}`, x: TRACK_X + (i % 3) * (CARD_W + 8), y: CAR_Y + Math.floor(i / 3) * (CAR_H + 8), w: CARD_W, h: CAR_H });
   }
-  for (let i = 0; i < 3; i++) regions.push({ id: `car${i}`, x: TRACK_X + i * (TRACK_W + 8), y: CAR_Y, w: TRACK_W, h: 84 });
-  for (let i = 0; i < 3; i++) regions.push({ id: `mode${i}`, x: TRACK_X + i * (TRACK_W + 8), y: MODE_Y, w: TRACK_W, h: 56 });
-  regions.push({ id: 'start', x: TRACK_X, y: 616, w: 300, h: 50 });
-  regions.push({ id: 'garage', x: 356, y: 616, w: 170, h: 50 });
-  regions.push({ id: 'help', x: 536, y: 616, w: 150, h: 50 });
+  for (let i = 0; i < 3; i++) regions.push({ id: `mode${i}`, x: TRACK_X + i * (CARD_W + 8), y: MODE_Y, w: CARD_W, h: 52 });
+  for (let i = 0; i < 10; i++) regions.push({ id: `paint${i}`, x: 150 + i * 40, y: PAINT_Y, w: 34, h: 30 });
+  regions.push({ id: 'start', x: TRACK_X, y: 640, w: 300, h: 48 }, { id: 'garage', x: 356, y: 640, w: 170, h: 48 }, { id: 'help', x: 536, y: 640, w: 150, h: 48 });
   void view;
   return regions;
 }
 
 export function drawMenu(ctx, race, view, ui) {
   const grad = ctx.createLinearGradient(0, 0, view.width, 0);
-  grad.addColorStop(0, 'rgba(7,14,22,0.95)');
-  grad.addColorStop(0.62, 'rgba(7,14,22,0.88)');
-  grad.addColorStop(0.8, 'rgba(7,14,22,0.35)');
-  grad.addColorStop(1, 'rgba(7,14,22,0.08)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, view.width, view.height);
-
-  text(ctx, 'LOCKSTEP GP', 44, 78, 56, INK, 'left', 900);
-  text(ctx, 'CANAL-LOCK CHAMPIONSHIP RACING', 46, 106, 18, GOLD, 'left', 800);
-  text(ctx, 'Six circuits. Ten cars. One lock gate that decides the race.', 46, 130, 14.5, DIM, 'left', 600);
-
-  const chips = ['6 CIRCUITS', '36 NAMED CORNERS', '10-CAR FIELD', '6-ROUND CHAMPIONSHIP', '9 UPGRADES', '14 MEDALS', '6 CONTRACTS', 'GHOST REPLAY', 'SECTOR SPLITS', 'TYRE WEAR + PIT STOPS', 'SLIPSTREAM', 'LOCK-GATE SHORTCUT', '6 WEATHERS'];
-  let cx = 44;
-  let cy = 142;
-  for (const c of chips) {
-    const w = chip(ctx, c, cx, cy, 'rgba(127,212,255,0.7)');
-    cx += w + 7;
-    if (cx > 770) { cx = 44; cy += 29; }
+  grad.addColorStop(0, 'rgba(7,14,22,0.94)'); grad.addColorStop(0.62, 'rgba(7,14,22,0.86)');
+  grad.addColorStop(0.8, 'rgba(7,14,22,0.32)'); grad.addColorStop(1, 'rgba(7,14,22,0.06)');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, view.width, view.height);
+  text(ctx, 'LOCKSTEP GP', 44, 66, 54, INK, 'left', 900);
+  text(ctx, 'CANAL-LOCK CHAMPIONSHIP RACING · CHASE CAM', 46, 92, 16, GOLD, 'left', 800);
+  let cx = 44, cy = 98;
+  ctx.font = '800 11.5px system-ui, sans-serif';
+  for (const c of ['12-CAR FIELD', '6 CIRCUITS', '36 NAMED CORNERS', '6 CARS', '10 PAINTS', '18 UPGRADES', 'DRIFT CHAIN x8', 'DAMAGE + REPAIR', 'TELEMETRY', '16 MEDALS', '6 CONTRACTS', 'GHOST REPLAY', 'SECTOR SPLITS', 'TYRE WEAR + PIT STOPS', 'OVERBOOST', 'LOCK-GATE SHORTCUT', '6 WEATHERS']) {
+    const w = ctx.measureText(c).width + 18;
+    if (cx + w > 800) { cx = 44; cy += 25; }
+    cx += chip(ctx, c, cx, cy) + 7;
   }
-
-  // Mode selector.
-  text(ctx, 'GAME MODE', 44, MODE_Y - 8, 13.5, GOLD);
+  text(ctx, 'GAME MODE', 44, MODE_Y - 8, 13, GOLD); text(ctx, 'C TO CYCLE', 798, MODE_Y - 8, 10.5, DIM, 'right', 700);
   MODES.forEach((mode, i) => {
-    const x = TRACK_X + i * (TRACK_W + 8);
-    const selected = i === ui.modeIndex;
-    panel(ctx, x, MODE_Y, TRACK_W, 56, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
-    if (selected) {
-      ctx.save();
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(x, MODE_Y, TRACK_W, 56, 12);
-      ctx.stroke();
-      ctx.restore();
-    }
-    text(ctx, mode.name, x + 14, MODE_Y + 24, 15.5, selected ? GOLD : INK, 'left', 900);
-    text(ctx, mode.blurb, x + 14, MODE_Y + 43, 11, DIM, 'left', 600);
+    const x = TRACK_X + i * (CARD_W + 8), selected = i === ui.modeIndex;
+    panel(ctx, x, MODE_Y, CARD_W, 52, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
+    if (selected) selStroke(ctx, x, MODE_Y, CARD_W, 52);
+    text(ctx, mode.name, x + 14, MODE_Y + 23, 15, selected ? GOLD : INK, 'left', 900);
+    text(ctx, mode.blurb, x + 14, MODE_Y + 41, 10.5, DIM, 'left', 600);
   });
-
-  // Six circuits, 3x2.
-  text(ctx, 'CHOOSE YOUR CIRCUIT', 44, TRACK_Y - 8, 13.5, GOLD);
-  text(ctx, ui.modeIndex === 1 ? 'CHAMPIONSHIP RUNS ALL 6 IN ORDER' : '6 NAMED CORNERS EACH', 798, TRACK_Y - 8, 11, DIM, 'right', 700);
+  text(ctx, 'CHOOSE YOUR CIRCUIT', 44, TRACK_Y - 8, 13, GOLD);
+  text(ctx, ui.modeIndex === 1 ? 'CHAMPIONSHIP RUNS ALL 6 IN ORDER' : '6 NAMED CORNERS EACH', 798, TRACK_Y - 8, 10.5, DIM, 'right', 700);
   ui.previewTracks.forEach((track, i) => {
-    const x = TRACK_X + (i % 3) * (TRACK_W + 8);
-    const y = TRACK_Y + Math.floor(i / 3) * (TRACK_H + 8);
-    const selected = i === ui.trackIndex;
-    panel(ctx, x, y, TRACK_W, TRACK_H, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
-    if (selected) {
-      ctx.save();
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(x, y, TRACK_W, TRACK_H, 12);
-      ctx.stroke();
-      ctx.restore();
-    }
-    drawTrackShape(ctx, track, x + 8, y + 6, 118, 62, null);
-    text(ctx, track.def.name, x + 134, y + 24, 11.5, INK, 'left', 900);
-    text(ctx, track.def.weather.toUpperCase(), x + 134, y + 41, 10.5, CYAN, 'left', 800);
-    text(ctx, `PAR ${track.def.parLap}s`, x + 134, y + 56, 10.5, GOLD, 'left', 800);
-    text(ctx, track.def.corners[0], x + 12, y + 82, 10, DIM, 'left', 600);
-    text(ctx, `+5 corners`, x + TRACK_W - 12, y + 82, 10, DIM, 'right', 600);
+    const x = TRACK_X + (i % 3) * (CARD_W + 8), y = TRACK_Y + Math.floor(i / 3) * (TRACK_H + 8), selected = i === ui.trackIndex;
+    panel(ctx, x, y, CARD_W, TRACK_H, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
+    if (selected) selStroke(ctx, x, y, CARD_W, TRACK_H);
+    drawTrackShape(ctx, track, x + 8, y + 6, 112, 54, null);
+    text(ctx, track.def.name, x + 128, y + 22, 11.5, INK, 'left', 900);
+    text(ctx, track.def.weather.toUpperCase(), x + 128, y + 38, 10.5, CYAN, 'left', 800);
+    text(ctx, `PAR ${track.def.parLap}s`, x + 128, y + 53, 10.5, GOLD, 'left', 800);
+    text(ctx, track.def.corners[0], x + 12, y + 72, 9.5, DIM, 'left', 600);
+    text(ctx, '+5 corners', x + CARD_W - 12, y + 72, 9.5, DIM, 'right', 600);
   });
-
-  // Cars.
-  text(ctx, 'CHOOSE YOUR CAR', 44, CAR_Y - 8, 13.5, GOLD);
+  text(ctx, 'CHOOSE YOUR CAR', 44, CAR_Y - 8, 13, GOLD); text(ctx, '6 CARS · ↑↓ SELECT', 798, CAR_Y - 8, 10.5, DIM, 'right', 700);
+  const paint = PAINTS[ui.season.paint || 0];
   CARS.forEach((car, i) => {
-    const x = TRACK_X + i * (TRACK_W + 8);
-    const selected = i === ui.carIndex;
-    panel(ctx, x, CAR_Y, TRACK_W, 84, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
-    if (selected) {
-      ctx.save();
-      ctx.strokeStyle = GOLD;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(x, CAR_Y, TRACK_W, 84, 12);
-      ctx.stroke();
-      ctx.restore();
-    }
-    const ghost = { spec: car, paint: { body: car.body, trim: car.trim, accent: car.accent }, x: x + 48, y: CAR_Y + 30, heading: 0, steerVis: 0, number: i + 1, isPlayer: false, name: '' };
-    drawCarBody(ctx, ghost, 0);
-    text(ctx, car.name, x + 92, CAR_Y + 26, 16, INK, 'left', 900);
-    text(ctx, car.blurb, x + 92, CAR_Y + 42, 10.5, DIM, 'left', 600);
-    const stats = [['SPD', car.stats.speed], ['ACC', car.stats.accel], ['GRP', car.stats.grip]];
-    stats.forEach(([label, v], r) => {
-      const sy = CAR_Y + 52 + r * 11;
-      text(ctx, label, x + 92, sy + 3, 9, DIM, 'left', 700);
-      for (let sIdx = 0; sIdx < 5; sIdx++) {
-        ctx.fillStyle = sIdx < v ? GOLD : 'rgba(255,255,255,0.18)';
-        ctx.fillRect(x + 122 + sIdx * 12, sy - 4, 9, 5.5);
-      }
-    });
+    const x = TRACK_X + (i % 3) * (CARD_W + 8), y = CAR_Y + Math.floor(i / 3) * (CAR_H + 8), selected = i === ui.carIndex;
+    panel(ctx, x, y, CARD_W, CAR_H, selected ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.8)');
+    if (selected) selStroke(ctx, x, y, CARD_W, CAR_H);
+    drawCarRear(ctx, { spec: car, paint: selected ? paint : { body: car.body, trim: car.trim, accent: car.accent }, number: i + 1, damage: 0 }, x + 42, y + 52, 62, {});
+    text(ctx, car.name, x + 82, y + 20, 14, INK, 'left', 900);
+    text(ctx, car.blurb, x + 82, y + 34, 9.5, DIM, 'left', 600);
+    statPips(ctx, x + 82, y + 46, 'SPD', car.stats.speed); statPips(ctx, x + 170, y + 46, 'GRP', car.stats.grip);
   });
-
-  // Buttons.
-  ctx.save();
-  ctx.fillStyle = GOLD;
-  ctx.beginPath();
-  ctx.roundRect(TRACK_X, 616, 300, 50, 12);
-  ctx.fill();
-  ctx.restore();
-  const startLabel = ui.modeIndex === 1 ? '▶  START CHAMPIONSHIP' : ui.modeIndex === 2 ? '▶  START TIME TRIAL' : '▶  START RACE';
-  text(ctx, startLabel, TRACK_X + 150, 648, 19, '#14181f', 'center', 900);
-  panel(ctx, 356, 616, 170, 50);
-  text(ctx, 'GARAGE', 441, 640, 14, INK, 'center', 900);
-  text(ctx, `${ui.season.credits} CR`, 441, 657, 11, GOLD, 'center', 800);
-  panel(ctx, 536, 616, 150, 50);
-  text(ctx, 'HOW TO PLAY', 611, 647, 13.5, INK, 'center');
-  text(ctx, 'WASD drive · SPACE drift · SHIFT boost · C mode · ←→ track · ↑↓ car · G garage', 44, 692, 12, DIM, 'left', 600);
-  text(ctx, 'ENTER start · M mute · H help', 44, 709, 11.5, DIM, 'left', 600);
-
-  // Right column: live demo, contracts, championship, medals.
-  panel(ctx, RIGHT_X, 24, RIGHT_W, 58);
-  text(ctx, 'LIVE DEMO', RIGHT_X + 18, 48, 12.5, GOLD);
-  text(ctx, `${race.trackDef.name} · ${race.trackDef.weather.toUpperCase()} · 10 CARS`, RIGHT_X + 18, 69, 14, INK);
-  text(ctx, 'DEMO', RIGHT_X + RIGHT_W - 18, 48, 10.5, GREEN, 'right', 800);
-
-  panel(ctx, RIGHT_X, 92, RIGHT_W, 128);
-  text(ctx, 'ACTIVE CONTRACTS', RIGHT_X + 18, 116, 13, GOLD);
-  text(ctx, '3 OF 6 · PAY CREDITS', RIGHT_X + RIGHT_W - 18, 116, 10.5, DIM, 'right', 700);
+  text(ctx, 'PAINT', 44, PAINT_Y + 21, 13, GOLD);
+  paintSwatches(ctx, 150, PAINT_Y, ui.season.paint || 0);
+  text(ctx, `${paint.name} · P`, 798, PAINT_Y + 21, 12, INK, 'right', 800);
+  ctx.save(); ctx.fillStyle = GOLD;
+  ctx.beginPath(); ctx.roundRect(TRACK_X, 640, 300, 48, 12); ctx.fill(); ctx.restore();
+  text(ctx, ui.modeIndex === 1 ? '▶  START CHAMPIONSHIP' : ui.modeIndex === 2 ? '▶  START TIME TRIAL' : '▶  START RACE', TRACK_X + 150, 671, 18, '#14181f', 'center', 900);
+  panel(ctx, 356, 640, 170, 48);
+  text(ctx, 'GARAGE', 441, 663, 14, INK, 'center', 900);
+  text(ctx, `${ui.season.credits} CR · 18 UPGRADES`, 441, 679, 10.5, GOLD, 'center', 800);
+  panel(ctx, 536, 640, 150, 48);
+  text(ctx, 'HOW TO PLAY', 611, 670, 13, INK, 'center');
+  text(ctx, 'WASD drive · SPACE drift · SHIFT boost · P paint · C mode · G garage · ENTER start · M mute', 44, 706, 11.5, DIM, 'left', 600);
+  panel(ctx, RIGHT_X, 24, RIGHT_W, 196);
+  text(ctx, 'YOUR CAR', RIGHT_X + 18, 48, 12.5, GOLD); text(ctx, '12-CAR FIELD', RIGHT_X + RIGHT_W - 18, 48, 11, GREEN, 'right', 800);
+  drawCarHero(ctx, { spec: CARS[ui.carIndex], paint, number: 12, damage: 0 }, RIGHT_X + RIGHT_W / 2, 172, 252);
+  text(ctx, `${CARS[ui.carIndex].name} · ${paint.name}`, RIGHT_X + RIGHT_W / 2, 202, 15, INK, 'center', 900);
+  statPips(ctx, RIGHT_X + 30, 214, 'SPD', CARS[ui.carIndex].stats.speed);
+  statPips(ctx, RIGHT_X + 150, 214, 'ACC', CARS[ui.carIndex].stats.accel);
+  statPips(ctx, RIGHT_X + 270, 214, 'GRP', CARS[ui.carIndex].stats.grip);
+  panel(ctx, RIGHT_X, 230, RIGHT_W, 108);
+  text(ctx, 'ACTIVE CONTRACTS', RIGHT_X + 18, 254, 13, GOLD); text(ctx, '3 OF 6 · PAY CREDITS', RIGHT_X + RIGHT_W - 18, 254, 10.5, DIM, 'right', 700);
   race.contracts.forEach((c, i) => {
-    const y = 138 + i * 29;
-    text(ctx, c.name, RIGHT_X + 18, y, 12.5, INK, 'left', 800);
-    text(ctx, c.desc, RIGHT_X + 18, y + 14, 10.5, DIM, 'left', 600);
+    const y = 274 + i * 24;
+    text(ctx, c.name, RIGHT_X + 18, y, 12, INK, 'left', 800);
+    text(ctx, c.desc, RIGHT_X + 18, y + 13, 10, DIM, 'left', 600);
     text(ctx, `+${c.reward} CR`, RIGHT_X + RIGHT_W - 18, y, 12, GREEN, 'right', 800);
   });
-
-  panel(ctx, RIGHT_X, 230, RIGHT_W, 238);
-  text(ctx, 'CHAMPIONSHIP', RIGHT_X + 18, 254, 13, GOLD);
-  const roundLabel = ui.season.round > 0 ? `ROUND ${Math.min(6, ui.season.round + 1)} OF 6 NEXT` : '6 ROUNDS · 25 PTS TO WIN';
-  text(ctx, roundLabel, RIGHT_X + RIGHT_W - 18, 254, 10.5, DIM, 'right', 700);
+  panel(ctx, RIGHT_X, 346, RIGHT_W, 222);
+  text(ctx, 'CHAMPIONSHIP', RIGHT_X + 18, 370, 13, GOLD);
+  text(ctx, ui.season.round > 0 ? `ROUND ${Math.min(6, ui.season.round + 1)} OF 6 NEXT` : '6 ROUNDS · 30 PTS TO WIN', RIGHT_X + RIGHT_W - 18, 370, 10.5, DIM, 'right', 700);
   const table = seasonStandings(ui.season);
   if (table.length && ui.season.round > 0) {
-    table.slice(0, 10).forEach((row, i) => {
-      const y = 276 + i * 19;
-      text(ctx, `${i + 1}`, RIGHT_X + 18, y, 11.5, row.isPlayer ? GOLD : DIM, 'left', 900);
-      text(ctx, row.name, RIGHT_X + 44, y, 11.5, row.isPlayer ? GOLD : INK, 'left', 700);
-      text(ctx, `${row.points} PTS`, RIGHT_X + RIGHT_W - 70, y, 11, DIM, 'right', 700);
-      text(ctx, `${row.wins}W`, RIGHT_X + RIGHT_W - 18, y, 11, DIM, 'right', 700);
+    table.slice(0, 12).forEach((row, i) => {
+      const y = 390 + i * 15.5;
+      text(ctx, `${i + 1}`, RIGHT_X + 18, y, 11, row.isPlayer ? GOLD : DIM, 'left', 900);
+      text(ctx, row.name, RIGHT_X + 44, y, 11, row.isPlayer ? GOLD : INK, 'left', 700);
+      text(ctx, `${row.points} PTS`, RIGHT_X + RIGHT_W - 70, y, 10.5, DIM, 'right', 700);
+      text(ctx, `${row.wins}W`, RIGHT_X + RIGHT_W - 18, y, 10.5, DIM, 'right', 700);
     });
   } else {
-    const rounds = ['KESTREL CUT · CLEAR', 'HERON SLUICE · RAIN', 'OCHRE BASIN · DUST', 'CINDER LOCK · NIGHT', 'MISTRAL FOG · FOG', 'TEMPEST REACH · STORM'];
-    rounds.forEach((r, i) => {
-      const y = 278 + i * 22;
-      text(ctx, `R${i + 1}`, RIGHT_X + 18, y, 12, CYAN, 'left', 900);
-      text(ctx, r, RIGHT_X + 52, y, 12, INK, 'left', 700);
-      text(ctx, '25 PTS', RIGHT_X + RIGHT_W - 18, y, 11, DIM, 'right', 700);
+    ['KESTREL CUT · CLEAR', 'HERON SLUICE · RAIN', 'OCHRE BASIN · DUST', 'CINDER LOCK · NIGHT', 'MISTRAL FOG · FOG', 'TEMPEST REACH · STORM'].forEach((r, i) => {
+      const y = 392 + i * 21;
+      text(ctx, `R${i + 1}`, RIGHT_X + 18, y, 11.5, CYAN, 'left', 900);
+      text(ctx, r, RIGHT_X + 52, y, 11.5, INK, 'left', 700);
+      text(ctx, '30 PTS', RIGHT_X + RIGHT_W - 18, y, 10.5, DIM, 'right', 700);
     });
-    text(ctx, 'Points 25-18-15-12-10-8-6-4-2-1 · upgrades between rounds', RIGHT_X + 18, 278 + 6 * 22 + 6, 10.5, DIM, 'left', 600);
+    text(ctx, `Points ${POINTS.join('-')} · upgrades between rounds`, RIGHT_X + 18, 526, 10, DIM, 'left', 600);
+    text(ctx, '12 drivers score every round', RIGHT_X + 18, 542, 10, DIM, 'left', 600);
   }
-
-  panel(ctx, RIGHT_X, 478, RIGHT_W, 188);
-  text(ctx, 'MEDALS & GARAGE', RIGHT_X + 18, 502, 13, GOLD);
-  const medalCount = Object.keys(ui.season.medals).length;
-  text(ctx, `${medalCount}/14 MEDALS`, RIGHT_X + RIGHT_W - 18, 502, 11.5, GOLD, 'right', 800);
-  MEDALS.forEach((m, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const x = RIGHT_X + 18 + col * 196;
-    const y = 524 + row * 19;
-    const done = ui.season.medals[m.id];
-    text(ctx, done ? '★' : '☆', x, y, 12, done ? GOLD : DIM, 'left', 900);
-    text(ctx, m.name, x + 16, y, 10, done ? INK : DIM, 'left', 700);
+  panel(ctx, RIGHT_X, 576, RIGHT_W, 120);
+  text(ctx, 'MEDALS & GARAGE', RIGHT_X + 18, 600, 13, GOLD);
+  text(ctx, `${Object.keys(ui.season.medals).length}/16 MEDALS`, RIGHT_X + RIGHT_W - 18, 600, 11.5, GOLD, 'right', 800);
+  MEDALS.slice(0, 8).forEach((m, i) => {
+    const x = RIGHT_X + 18 + (i % 2) * 196, y = 618 + Math.floor(i / 2) * 13.5, done = ui.season.medals[m.id];
+    text(ctx, done ? '★' : '☆', x, y, 11, done ? GOLD : DIM, 'left', 900);
+    text(ctx, m.name, x + 15, y, 9.5, done ? INK : DIM, 'left', 700);
   });
-  const upg = UPGRADES.map((u) => `${u.icon} T${ui.season.upgrades[u.id] || 0}`).join(' · ');
-  text(ctx, upg, RIGHT_X + 18, 478 + 172, 11.5, CYAN, 'left', 800);
-  text(ctx, `${ui.season.credits} CR · ${ui.season.contractsDone} CONTRACTS`, RIGHT_X + RIGHT_W - 18, 478 + 172, 11, DIM, 'right', 700);
-
+  text(ctx, UPGRADES.map((u) => `${u.icon} T${ui.season.upgrades[u.id] || 0}`).join(' · '), RIGHT_X + 18, 684, 11, CYAN, 'left', 800);
+  text(ctx, `${ui.season.credits} CR`, RIGHT_X + RIGHT_W - 18, 684, 11, GOLD, 'right', 800);
   if (ui.help) drawHelp(ctx, view);
 }
 
 function drawHelp(ctx, view) {
   panel(ctx, view.width / 2 - 340, 92, 680, 536, 'rgba(7,14,22,0.97)');
   text(ctx, 'HOW TO PLAY', view.width / 2, 138, 26, GOLD, 'center', 900);
-  const lines = [
-    ['W / ↑', 'Accelerate'],
-    ['S / ↓', 'Brake · reverse'],
-    ['A D / ← →', 'Steer'],
-    ['SPACE', 'Handbrake — slide the rear, charge boost'],
-    ['SHIFT', 'Spend boost (drift, pads, surge gates refill it)'],
-    ['MOUSE hold', 'Steer toward the pointer'],
-    ['C / G', 'Cycle mode · open garage (menu)'],
-    ['P / ESC', 'Pause'],
-    ['R', 'Restart race'],
-  ];
-  lines.forEach(([k, v], i) => {
-    const y = 176 + i * 27;
-    text(ctx, k, view.width / 2 - 310, y, 14.5, GOLD, 'left', 800);
-    text(ctx, v, view.width / 2 - 150, y, 14.5, INK, 'left', 600);
+  [['W / ↑', 'Accelerate'], ['S / ↓', 'Brake · reverse'], ['A D / ← →', 'Steer'], ['SPACE', 'Handbrake — slide the rear, build the chain'], ['SHIFT', 'Spend boost (chain, pads, surge gates refill it)'], ['MOUSE hold', 'Steer toward the pointer'], ['C / G / P', 'Mode · garage · paint (menu)'], ['P / ESC', 'Pause'], ['R', 'Restart race']].forEach(([k, v], i) => {
+    text(ctx, k, view.width / 2 - 310, 176 + i * 27, 14.5, GOLD, 'left', 800);
+    text(ctx, v, view.width / 2 - 150, 176 + i * 27, 14.5, INK, 'left', 600);
   });
   text(ctx, 'WINNING THE LOCK', view.width / 2, 448, 17, GOLD, 'center');
-  const tips = [
-    'The lock gate cycles green → amber → red. Green opens the shortcut chord.',
-    'Sector splits S1/S2/S3 flash your delta; purple means a new best sector.',
-    'Tyres wear as you slide — dive into the PIT lane and slow down for fresh rubber.',
-    'Tuck behind a rival for the slipstream, then boost out and pass.',
-    'Your best lap returns as a ghost. Championship points: 25-18-15-12-10-8-6-4-2-1.',
-  ];
-  tips.forEach((t, i) => text(ctx, t, view.width / 2, 476 + i * 24, 13.5, INK, 'center', 600));
+  ['Clean drifts, apex kisses and slipstreams build the chain to x8 — crashes reset it.', 'Ride a slipstream for 2.2s and overboost fires you past.', 'Damage bleeds speed and grip — pit to repair it with fresh tyres.', 'The lock gate cycles green → amber → red. Green opens the shortcut.', `Championship points: ${POINTS.join('-')} across 12 drivers.`].forEach((t, i) => text(ctx, t, view.width / 2, 476 + i * 24, 13.5, INK, 'center', 600));
   text(ctx, 'Press H or click HOW TO PLAY to close', view.width / 2, 612, 13, DIM, 'center', 600);
 }
 
 function drawCountdown(ctx, race, view) {
-  const stage = race.countdownStage;
-  const cx = view.width / 2;
-  const cy = 150;
+  const stage = race.countdownStage, cx = view.width / 2, cy = 150;
   panel(ctx, cx - 150, cy - 52, 300, 104);
   for (let i = 0; i < 3; i++) {
-    const lit = stage >= 0 && i < 3 - Math.max(0, stage);
-    ctx.save();
-    ctx.fillStyle = stage === -1 ? GREEN : lit ? RED : 'rgba(255,255,255,0.16)';
-    ctx.beginPath();
-    ctx.arc(cx - 56 + i * 56, cy - 12, 19, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.save(); ctx.fillStyle = stage === -1 ? GREEN : stage >= 0 && i < 3 - Math.max(0, stage) ? RED : 'rgba(255,255,255,0.16)';
+    ctx.beginPath(); ctx.arc(cx - 56 + i * 56, cy - 12, 19, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
-  const label = stage > 0 ? String(stage) : stage === 0 ? 'READY…' : 'GO!';
-  text(ctx, label, cx, cy + 38, 26, stage === -1 ? GREEN : INK, 'center', 900);
+  text(ctx, stage > 0 ? String(stage) : stage === 0 ? 'READY…' : 'GO!', cx, cy + 38, 26, stage === -1 ? GREEN : INK, 'center', 900);
 }
 
-function drawSpeedometer(ctx, race, view) {
-  const car = race.player;
-  const kmh = speedKmh(car.speed);
-  const x = view.width - 262;
-  const y = view.height - 188;
-  panel(ctx, x, y, 238, 164);
-  const cx = x + 62;
-  const cy = y + 68;
-  ctx.save();
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 40, Math.PI * 0.75, Math.PI * 2.25);
-  ctx.stroke();
-  const frac = Math.min(1, kmh / 280);
-  ctx.strokeStyle = car.boosting ? CYAN : GOLD;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 40, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * frac);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-  ctx.lineWidth = 2;
-  for (const f of [0, 0.5, 1]) {
-    const a = Math.PI * 0.75 + Math.PI * 1.5 * f;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 48, cy + Math.sin(a) * 48);
-    ctx.lineTo(cx + Math.cos(a) * 54, cy + Math.sin(a) * 54);
-    ctx.stroke();
-  }
-  ctx.restore();
-  text(ctx, '0', x + 16, y + 92, 9.5, DIM, 'center', 700);
-  text(ctx, '280', x + 108, y + 92, 9.5, DIM, 'center', 700);
-  text(ctx, String(kmh), x + 128, y + 64, 46, INK, 'left', 900);
-  text(ctx, 'km/h', x + 130, y + 86, 13, DIM, 'left', 700);
-  text(ctx, 'BOOST', x + 16, y + 114, 11, DIM, 'left', 800);
-  bar(ctx, x + 66, y + 104, 156, 12, car.boostCharge / 100, car.boosting ? CYAN : GREEN);
-  // Tyre wear.
-  const wear = car.tyreWear;
-  const wearColor = wear > 64 ? RED : wear > 40 ? '#ffb03a' : GREEN;
-  text(ctx, 'TYRES', x + 16, y + 134, 11, DIM, 'left', 800);
-  bar(ctx, x + 66, y + 124, 156, 12, 1 - wear / 100, wearColor);
-  text(ctx, `${Math.round(100 - wear)}%`, x + 222, y + 134, 10.5, wearColor, 'right', 800);
-  text(ctx, `DRIFT ${Math.floor(car.driftScore)}`, x + 16, y + 154, 11.5, car.drifting ? GOLD : DIM, 'left', 800);
-  const surf = car.inPit ? 'PIT LANE' : car.surface.toUpperCase().replace('ROAD', 'ASPHALT');
-  text(ctx, surf, x + 222, y + 154, 11.5, car.offroad ? '#ff8a7a' : car.inPit ? GOLD : DIM, 'right', 800);
+function drawTelemetry(ctx, race, view) {
+  const car = race.player, x = view.width - 268, y = view.height - 212;
+  panel(ctx, x, y, 244, 188);
+  text(ctx, 'TELEMETRY', x + 14, y + 22, 11, GOLD, 'left', 900);
+  text(ctx, car.overboostT > 0 ? 'OVERBOOST' : car.boosting ? 'BOOST' : '', x + 230, y + 22, 11, CYAN, 'right', 900);
+  text(ctx, car.gear === 0 ? 'R' : String(car.gear), x + 26, y + 76, 52, INK, 'center', 900);
+  text(ctx, 'GEAR', x + 26, y + 94, 10, DIM, 'center', 800);
+  text(ctx, String(speedKmh(car.speed)), x + 140, y + 70, 44, INK, 'center', 900);
+  text(ctx, 'km/h', x + 140, y + 90, 12, DIM, 'center', 700);
+  text(ctx, `${Math.round(car.topSpeedSeen * 0.56)}`, x + 226, y + 62, 17, GOLD, 'right', 900);
+  text(ctx, 'TOP', x + 226, y + 78, 9.5, DIM, 'right', 800);
+  text(ctx, 'RPM', x + 14, y + 112, 10, DIM, 'left', 800); bar(ctx, x + 52, y + 103, 178, 10, car.rpm, car.rpm > 0.88 ? RED : ORANGE);
+  text(ctx, 'THR', x + 14, y + 130, 10, DIM, 'left', 800); bar(ctx, x + 52, y + 121, 80, 9, car.throttleVis, GREEN);
+  text(ctx, 'BRK', x + 140, y + 130, 10, DIM, 'left', 800); bar(ctx, x + 172, y + 121, 58, 9, car.brakeVis, RED);
+  text(ctx, 'G', x + 14, y + 148, 10, DIM, 'left', 800); bar(ctx, x + 52, y + 139, 80, 9, Math.min(1, car.gLat / 2), CYAN);
+  text(ctx, `${car.gLat.toFixed(1)}g`, x + 140, y + 148, 10.5, INK, 'left', 800);
+  text(ctx, `${Math.round(car.tyreTemp)}°C`, x + 230, y + 148, 10.5, car.tyreTemp > 110 ? RED : INK, 'right', 800);
+  text(ctx, 'BST', x + 14, y + 166, 10, DIM, 'left', 800); bar(ctx, x + 52, y + 157, 178, 9, car.boostCharge / 100, car.boosting ? CYAN : GREEN);
+  text(ctx, 'TYR', x + 14, y + 182, 10, DIM, 'left', 800); bar(ctx, x + 52, y + 173, 82, 9, 1 - car.tyreWear / 100, car.tyreWear > 64 ? RED : car.tyreWear > 40 ? ORANGE : GREEN);
+  text(ctx, 'DMG', x + 142, y + 182, 10, DIM, 'left', 800); bar(ctx, x + 174, y + 173, 56, 9, car.damage / 100, car.damage > 55 ? RED : car.damage > 30 ? ORANGE : GREEN);
 }
 
 function drawStandings(ctx, race, view) {
-  const x = view.width - 262;
-  const y = 24;
-  const rows = race.standings.length;
-  const h = 44 + rows * 21 + 8;
-  panel(ctx, x, y, 238, h);
-  const title = race.mode === 'championship' ? `ROUND ${race.round + 1}/6` : race.mode === 'timetrial' ? 'TIME TRIAL' : 'STANDINGS';
-  text(ctx, title, x + 16, y + 26, 12.5, GOLD);
-  text(ctx, race.trackDef.name, x + 222, y + 26, 10.5, DIM, 'right', 700);
+  const x = view.width - 268, y = 24;
+  panel(ctx, x, y, 244, 42 + race.standings.length * 20 + 8);
+  text(ctx, race.mode === 'championship' ? `ROUND ${race.round + 1}/6` : race.mode === 'timetrial' ? 'TIME TRIAL' : 'STANDINGS', x + 14, y + 25, 12.5, GOLD);
+  text(ctx, race.trackDef.name, x + 230, y + 25, 10, DIM, 'right', 700);
   race.standings.forEach((s, i) => {
-    const ry = y + 38 + i * 21;
-    if (s.car.isPlayer) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(255,217,77,0.16)';
-      ctx.beginPath();
-      ctx.roundRect(x + 8, ry - 3, 222, 19, 6);
-      ctx.fill();
-      ctx.restore();
-    }
-    text(ctx, `P${s.position}`, x + 16, ry + 11, 12, s.car.isPlayer ? GOLD : INK, 'left', 900);
-    ctx.save();
-    ctx.fillStyle = s.car.paint.body;
-    ctx.beginPath();
-    ctx.roundRect(x + 46, ry + 2, 15, 9, 3);
-    ctx.fill();
-    ctx.restore();
-    text(ctx, s.car.name, x + 67, ry + 11, 11, INK, 'left', 700);
-    const gapText = s.car.finished ? formatTime(s.car.finishTime) : i === 0 ? 'LEADER' : formatGap(s.gap);
-    text(ctx, gapText, x + 222, ry + 11, 10.5, DIM, 'right', 700);
-    if (s.car.inPit) text(ctx, 'PIT', x + 190, ry + 11, 9, GOLD, 'right', 900);
+    const ry = y + 36 + i * 20, c = s.car;
+    if (c.isPlayer) rowHi(ctx, x + 7, ry - 3, 230);
+    text(ctx, `P${s.position}`, x + 14, ry + 11, 11.5, c.isPlayer ? GOLD : INK, 'left', 900);
+    ctx.save(); ctx.fillStyle = c.paint.body;
+    ctx.beginPath(); ctx.roundRect(x + 44, ry + 2, 15, 9, 3); ctx.fill(); ctx.restore();
+    text(ctx, c.name, x + 64, ry + 11, 10.5, INK, 'left', 700);
+    text(ctx, c.finished ? formatTime(c.finishTime) : i === 0 ? 'LEADER' : formatGap(s.gap), x + 230, ry + 11, 10, DIM, 'right', 700);
+    if (c.inPit) text(ctx, 'PIT', x + 196, ry + 11, 9, GOLD, 'right', 900);
+    else if (c.damage > 55) text(ctx, 'DMG', x + 168, ry + 11, 9, RED, 'right', 900);
   });
 }
 
 function drawMinimap(ctx, race, view) {
-  const x = 24;
-  const y = view.height - 208;
+  const x = 24, y = view.height - 208;
   panel(ctx, x, y, 238, 184);
   text(ctx, 'CIRCUIT', x + 16, y + 24, 12, GOLD);
   const gate = gateStateAt(race.track, race.time);
-  const gateLabel = gate.state === 'open' ? 'LOCK OPEN' : gate.state === 'closing' ? 'LOCK CLOSING' : 'LOCK SHUT';
-  const gateColor = gate.state === 'open' ? GREEN : gate.state === 'closing' ? '#ffb03a' : RED;
-  text(ctx, `${gateLabel} ${Math.ceil(gate.left)}s`, x + 222, y + 24, 11.5, gateColor, 'right', 800);
+  text(ctx, `${gate.state === 'open' ? 'LOCK OPEN' : gate.state === 'closing' ? 'LOCK CLOSING' : 'LOCK SHUT'} ${Math.ceil(gate.left)}s`, x + 222, y + 24, 11, gate.state === 'open' ? GREEN : gate.state === 'closing' ? ORANGE : RED, 'right', 800);
   drawTrackShape(ctx, race.track, x + 10, y + 30, 218, 124, race.cars);
   text(ctx, '— shortcut · PIT', x + 16, y + 174, 10.5, CYAN, 'left', 600);
   const corner = race.track.corners.reduce((best, c) => {
     const d = Math.abs(c.frac - ((race.player.progress / race.track.count) % 1));
     return !best || d < best.d ? { c, d } : best;
   }, null);
-  if (corner) text(ctx, corner.c.name.toUpperCase(), x + 222, y + 174, 10, DIM, 'right', 700);
+  if (corner) text(ctx, corner.c.name.toUpperCase(), x + 222, y + 174, 9.5, DIM, 'right', 700);
 }
 
 export function drawHud(ctx, race, view, ui) {
   const car = race.player;
-  // Lap / position / sector block.
-  panel(ctx, 24, 24, 272, 158);
+  panel(ctx, 24, 24, 280, 196);
   text(ctx, `P${race.playerPosition}`, 40, 72, 44, GOLD, 'left', 900);
-  text(ctx, `/ ${race.cars.length}`, 118, 72, 19, DIM, 'left', 800);
-  const modeChip = race.mode === 'championship' ? `CHAMP R${race.round + 1}` : race.mode === 'timetrial' ? 'TIME TRIAL' : 'SPRINT';
-  text(ctx, modeChip, 280, 48, 11, CYAN, 'right', 800);
+  text(ctx, `/ ${race.cars.length}`, 122, 72, 19, DIM, 'left', 800);
+  text(ctx, race.mode === 'championship' ? `CHAMP R${race.round + 1}` : race.mode === 'timetrial' ? 'TIME TRIAL' : 'SPRINT', 288, 48, 11, CYAN, 'right', 800);
   text(ctx, `LAP ${Math.min(RACE_LAPS, Math.max(1, car.lap))}/${RACE_LAPS}`, 40, 100, 19, INK, 'left', 900);
-  const lapNow = race.state === 'countdown' ? 0 : race.time - car.lapStart;
   text(ctx, `TIME ${formatTime(race.time)}`, 40, 124, 12.5, DIM, 'left', 700);
-  text(ctx, `LAP ${formatTime(lapNow)}`, 162, 100, 12.5, DIM, 'left', 700);
-  text(ctx, `BEST ${car.bestLap ? formatTime(car.bestLap) : '--:--.---'}`, 162, 124, 12.5, DIM, 'left', 700);
-  // Sector splits S1 S2 S3.
-  const sectorColors = [GOLD, CYAN, '#ff7ab0'];
+  text(ctx, `LAP ${formatTime(race.state === 'countdown' ? 0 : race.time - car.lapStart)}`, 166, 100, 12.5, DIM, 'left', 700);
+  text(ctx, `BEST ${car.bestLap ? formatTime(car.bestLap) : '--:--.---'}`, 166, 124, 12.5, DIM, 'left', 700);
   for (let i = 0; i < 3; i++) {
-    const sx = 40 + i * 82;
-    const active = car.sectorIdx === i && race.state === 'racing';
-    ctx.save();
-    ctx.fillStyle = active ? 'rgba(255,217,77,0.18)' : 'rgba(255,255,255,0.06)';
-    ctx.beginPath();
-    ctx.roundRect(sx, 134, 76, 36, 7);
-    ctx.fill();
-    ctx.restore();
-    text(ctx, `S${i + 1}`, sx + 8, 149, 11, sectorColors[i], 'left', 900);
-    const val = car.sectors[i] ? car.sectors[i].toFixed(2) : active ? (race.time - car.sectorStart).toFixed(1) : '--.--';
-    text(ctx, val, sx + 68, 149, 11.5, INK, 'right', 800);
-    const best = car.bestSectors[i];
-    text(ctx, best ? `B ${best.toFixed(2)}` : 'B --.--', sx + 68, 163, 9.5, DIM, 'right', 600);
+    const sx = 40 + i * 84, active = car.sectorIdx === i && race.state === 'racing';
+    ctx.save(); ctx.fillStyle = active ? 'rgba(255,217,77,0.18)' : 'rgba(255,255,255,0.06)';
+    ctx.beginPath(); ctx.roundRect(sx, 134, 78, 36, 7); ctx.fill(); ctx.restore();
+    text(ctx, `S${i + 1}`, sx + 8, 149, 11, [GOLD, CYAN, '#ff7ab0'][i], 'left', 900);
+    text(ctx, car.sectors[i] ? car.sectors[i].toFixed(2) : active ? (race.time - car.sectorStart).toFixed(1) : '--.--', sx + 70, 149, 11.5, INK, 'right', 800);
+    text(ctx, car.bestSectors[i] ? `B ${car.bestSectors[i].toFixed(2)}` : 'B --.--', sx + 70, 163, 9.5, DIM, 'right', 600);
   }
-  // Ghost delta + slipstream + pit service, stacked under the lap block.
-  let infoY = 192;
+  text(ctx, 'DRIFT CHAIN', 40, 192, 12, car.chain > 1 ? GOLD : DIM, 'left', 900);
+  text(ctx, `x${car.chain}`, 150, 194, 20, car.chain > 1 ? GOLD : DIM, 'left', 900);
+  bar(ctx, 186, 182, 58, 10, car.chain > 1 ? car.chainTimer / 3.4 : 0, GOLD);
+  text(ctx, `${Math.floor(car.driftScore)} PTS`, 300, 192, 11, DIM, 'right', 800);
+  let infoY = 230;
   if (race.ghost) {
-    panel(ctx, 24, infoY, 272, 34);
+    panel(ctx, 24, infoY, 280, 34);
     text(ctx, 'GHOST', 40, infoY + 22, 11.5, CYAN, 'left', 900);
-    const d = race.ghostDelta;
-    text(ctx, race.ghostPos ? formatDelta(d) : '—', 280, infoY + 23, 15, d <= 0 ? GREEN : RED, 'right', 900);
-    text(ctx, d <= 0 ? 'AHEAD' : 'BEHIND', 214, infoY + 22, 10, DIM, 'right', 700);
+    text(ctx, race.ghostPos ? formatDelta(race.ghostDelta) : '—', 288, infoY + 23, 15, race.ghostDelta <= 0 ? GREEN : RED, 'right', 900);
+    text(ctx, race.ghostDelta <= 0 ? 'AHEAD' : 'BEHIND', 222, infoY + 22, 10, DIM, 'right', 700);
     infoY += 42;
   }
-  if (car.slipping) {
-    panel(ctx, 24, infoY, 272, 34, 'rgba(16,44,64,0.88)');
+  if (car.overboostT > 0) {
+    panel(ctx, 24, infoY, 280, 34, 'rgba(64,32,8,0.92)');
+    text(ctx, 'OVERBOOST!', 40, infoY + 22, 13, ORANGE, 'left', 900);
+    bar(ctx, 170, infoY + 12, 118, 10, car.overboostT / 1.7, ORANGE);
+    infoY += 42;
+  } else if (car.slipping) {
+    panel(ctx, 24, infoY, 280, 34, 'rgba(16,44,64,0.88)');
     text(ctx, 'SLIPSTREAM', 40, infoY + 22, 12, CYAN, 'left', 900);
-    text(ctx, `${car.slipTime.toFixed(1)}s`, 280, infoY + 22, 12, INK, 'right', 800);
+    text(ctx, `${car.slipTime.toFixed(1)}s`, 288, infoY + 22, 12, INK, 'right', 800);
     infoY += 42;
   }
   if (car.inPit) {
-    panel(ctx, 24, infoY, 272, 44, 'rgba(40,32,8,0.9)');
-    text(ctx, car.pitServiceT > 0 ? 'PIT SERVICE…' : 'PIT LANE — SLOW TO STOP', 40, infoY + 19, 12, GOLD, 'left', 900);
-    bar(ctx, 40, infoY + 26, 240, 9, car.pitServiceT / 2.2, GOLD);
-    infoY += 52;
+    panel(ctx, 24, infoY, 280, 44, 'rgba(40,32,8,0.9)');
+    text(ctx, car.pitServiceT > 0 ? 'PIT SERVICE — TYRES + REPAIR…' : 'PIT LANE — SLOW TO STOP', 40, infoY + 19, 11.5, GOLD, 'left', 900);
+    bar(ctx, 40, infoY + 26, 248, 9, car.pitServiceT / 2.2, GOLD);
+  } else if (car.damage > 55 && !car.finished) {
+    panel(ctx, 24, infoY, 280, 34, 'rgba(48,16,12,0.88)');
+    text(ctx, `⚠ DAMAGE ${Math.round(car.damage)}% — PIT TO REPAIR`, 40, infoY + 22, 11.5, ORANGE, 'left', 800);
   } else if (car.tyreWear > 64 && !car.finished) {
-    panel(ctx, 24, infoY, 272, 34, 'rgba(48,16,12,0.88)');
-    text(ctx, '⚠ TYRES WORN — PIT FOR FRESH RUBBER', 40, infoY + 22, 11.5, '#ffb03a', 'left', 800);
-    infoY += 42;
+    panel(ctx, 24, infoY, 280, 34, 'rgba(48,16,12,0.88)');
+    text(ctx, '⚠ TYRES WORN — PIT FOR FRESH RUBBER', 40, infoY + 22, 11.5, ORANGE, 'left', 800);
   }
-  void infoY;
-
-  drawStandings(ctx, race, view);
-  drawSpeedometer(ctx, race, view);
-  drawMinimap(ctx, race, view);
-
+  drawStandings(ctx, race, view); drawTelemetry(ctx, race, view); drawMinimap(ctx, race, view);
   if (race.state === 'countdown') drawCountdown(ctx, race, view);
-
   const fresh = [...race.events].reverse().find((e) => race.time - e.t < 2.6 && e.type !== 'count');
   if (fresh && race.state !== 'countdown' && race.state !== 'debrief') {
-    ctx.save();
-    ctx.font = '900 27px system-ui, sans-serif';
+    ctx.save(); ctx.font = '900 27px system-ui, sans-serif';
     const w = ctx.measureText(fresh.text).width + 48;
     panel(ctx, view.width / 2 - w / 2, 92, w, 50, 'rgba(10,18,28,0.87)');
-    const color = fresh.type === 'lap' || fresh.type === 'sector' ? GOLD : fresh.type === 'pit' ? '#ffb03a' : INK;
-    text(ctx, fresh.text, view.width / 2, 126, 23, color, 'center', 900);
+    text(ctx, fresh.text, view.width / 2, 126, 23, fresh.type === 'chain' ? CYAN : fresh.type === 'lap' || fresh.type === 'sector' ? GOLD : fresh.type === 'pit' ? ORANGE : INK, 'center', 900);
     ctx.restore();
   }
   if (car.drifting) {
-    text(ctx, `DRIFTING +${Math.floor(car.driftTime * 90)}`, view.width / 2, view.height - 120, 20, GOLD, 'center', 900);
+    ctx.save(); ctx.fillStyle = 'rgba(6,12,20,0.66)';
+    ctx.beginPath(); ctx.roundRect(view.width / 2 - 150, view.height - 240, 300, 32, 9); ctx.fill(); ctx.restore();
+    text(ctx, `DRIFTING · CHAIN x${car.chain}`, view.width / 2, view.height - 217, 19, GOLD, 'center', 900);
   }
-  if (car.wrongWay > 0.4) {
-    text(ctx, '⚠ WRONG WAY', view.width / 2, 190, 30, RED, 'center', 900);
-  }
+  if (car.wrongWay > 0.4) text(ctx, '⚠ WRONG WAY', view.width / 2, 190, 30, RED, 'center', 900);
   if (race.state === 'finished') {
     text(ctx, 'FINISH!', view.width / 2, 200, 54, GOLD, 'center', 900);
     text(ctx, `P${race.playerPosition} · ${formatTime(car.finishTime)}`, view.width / 2, 232, 20, INK, 'center', 800);
   }
   text(ctx, 'W drive · SPACE drift · SHIFT boost · P pause · R restart', view.width / 2, view.height - 14, 12, 'rgba(220,236,246,0.55)', 'center', 600);
-  if (ui.paused) drawPause(ctx, view);
-}
-
-function drawPause(ctx, view) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(5,10,16,0.62)';
-  ctx.fillRect(0, 0, view.width, view.height);
-  panel(ctx, view.width / 2 - 240, 210, 480, 300, 'rgba(7,14,22,0.95)');
-  text(ctx, 'PAUSED', view.width / 2, 272, 34, GOLD, 'center', 900);
-  const rows = [
-    ['P / ESC', 'Resume'],
-    ['R', 'Restart race'],
-    ['Q', 'Quit to menu'],
-    ['SPACE', 'Handbrake drift'],
-    ['SHIFT', 'Boost'],
-    ['M', 'Mute'],
-  ];
-  rows.forEach(([k, v], i) => {
-    const y = 312 + i * 28;
-    text(ctx, k, view.width / 2 - 180, y, 15, GOLD, 'left', 800);
-    text(ctx, v, view.width / 2 - 40, y, 15, INK, 'left', 600);
-  });
-  ctx.restore();
+  if (ui.paused) {
+    ctx.save(); ctx.fillStyle = 'rgba(5,10,16,0.62)'; ctx.fillRect(0, 0, view.width, view.height);
+    panel(ctx, view.width / 2 - 240, 210, 480, 300, 'rgba(7,14,22,0.95)');
+    text(ctx, 'PAUSED', view.width / 2, 272, 34, GOLD, 'center', 900);
+    [['P / ESC', 'Resume'], ['R', 'Restart race'], ['Q', 'Quit to menu'], ['SPACE', 'Handbrake drift'], ['SHIFT', 'Boost'], ['M', 'Mute']].forEach(([k, v], i) => {
+      text(ctx, k, view.width / 2 - 180, 312 + i * 28, 15, GOLD, 'left', 800);
+      text(ctx, v, view.width / 2 - 40, 312 + i * 28, 15, INK, 'left', 600);
+    });
+    ctx.restore();
+  }
 }
 
 // ---- Debrief ----------------------------------------------------------------
 export function drawDebrief(ctx, race, view) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(5,10,16,0.58)';
-  ctx.fillRect(0, 0, view.width, view.height);
-  const x = 44;
-  const y = 40;
-  const w = view.width - 88;
-  const h = view.height - 80;
+  ctx.save(); ctx.fillStyle = 'rgba(5,10,16,0.9)'; ctx.fillRect(0, 0, view.width, view.height);
+  const x = 44, y = 36, w = view.width - 88, h = view.height - 72;
   panel(ctx, x, y, w, h, 'rgba(7,14,22,0.97)');
-  const champ = race.mode === 'championship';
-  const champDone = champ && race.round >= 5;
-  const title = champDone ? 'CHAMPIONSHIP COMPLETE' : race.mode === 'timetrial' ? 'TIME TRIAL COMPLETE' : 'RACE COMPLETE';
-  text(ctx, title, view.width / 2, y + 46, 28, GOLD, 'center', 900);
-  const sub = champ ? `${race.trackDef.name} · ROUND ${race.round + 1} OF 6 · ${race.player.spec.name}` : `${race.trackDef.name} · ${race.player.spec.name}`;
-  text(ctx, sub, view.width / 2, y + 70, 14, DIM, 'center', 700);
-  const medalColor = race.medal === 'GOLD' ? GOLD : race.medal === 'SILVER' ? '#dfe7ee' : '#e09a5a';
-  const headline = race.mode === 'timetrial'
-    ? `BEST LAP ${formatTime(race.player.bestLap)}`
-    : `P${race.playerPosition} — ${race.medal} MEDAL · +${race.pointsAwarded.YOU || 0} PTS · +${race.creditsEarned} CR`;
-  text(ctx, headline, view.width / 2, y + 104, 24, medalColor, 'center', 900);
-
-  // Left: race results (all ten).
-  const lx = x + 28;
-  const lw = 560;
-  text(ctx, 'RACE RESULTS', lx, y + 136, 13, GOLD);
+  const champ = race.mode === 'championship', champDone = champ && race.round >= 5;
+  text(ctx, champDone ? 'CHAMPIONSHIP COMPLETE' : race.mode === 'timetrial' ? 'TIME TRIAL COMPLETE' : 'RACE COMPLETE', view.width / 2, y + 44, 28, GOLD, 'center', 900);
+  text(ctx, champ ? `${race.trackDef.name} · ROUND ${race.round + 1} OF 6 · ${race.player.spec.name}` : `${race.trackDef.name} · ${race.player.spec.name}`, view.width / 2, y + 68, 14, DIM, 'center', 700);
+  text(ctx, race.mode === 'timetrial' ? `BEST LAP ${formatTime(race.player.bestLap)}` : `P${race.playerPosition} — ${race.medal} MEDAL · +${race.pointsAwarded.YOU || 0} PTS · +${race.creditsEarned} CR`, view.width / 2, y + 100, 24, race.medal === 'GOLD' ? GOLD : race.medal === 'SILVER' ? '#dfe7ee' : '#e09a5a', 'center', 900);
+  const lx = x + 28, lw = 560;
+  text(ctx, 'RACE RESULTS', lx, y + 132, 13, GOLD);
+  text(ctx, 'TIME', lx + 330, y + 132, 10.5, DIM, 'right', 700);
+  text(ctx, 'BEST LAP', lx + 420, y + 132, 10.5, DIM, 'right', 700);
+  if (race.mode !== 'timetrial') text(ctx, 'PTS', lx + lw - 12, y + 132, 10.5, DIM, 'right', 700);
   race.standings.forEach((s, i) => {
-    const ry = y + 148 + i * 24;
-    if (s.car.isPlayer) {
-      ctx.save();
-      ctx.fillStyle = 'rgba(255,217,77,0.15)';
-      ctx.beginPath();
-      ctx.roundRect(lx - 8, ry - 4, lw, 23, 7);
-      ctx.fill();
-      ctx.restore();
-    }
-    text(ctx, `P${s.position}`, lx + 4, ry + 12, 13.5, s.car.isPlayer ? GOLD : INK, 'left', 900);
-    ctx.save();
-    ctx.fillStyle = s.car.paint.body;
-    ctx.beginPath();
-    ctx.roundRect(lx + 44, ry + 2, 19, 11, 3);
-    ctx.fill();
-    ctx.restore();
-    text(ctx, s.car.name, lx + 72, ry + 12, 12.5, INK, 'left', 700);
-    const timeText = s.car.finished ? formatTime(s.car.finishTime) : `+${(s.car.projectedTime - race.standings[0].car.projectedTime).toFixed(2)}s`;
-    text(ctx, timeText, lx + 330, ry + 12, 12.5, DIM, 'right', 700);
-    text(ctx, s.car.bestLap ? formatTime(s.car.bestLap) : '--', lx + 420, ry + 12, 11.5, DIM, 'right', 700);
-    if (race.mode !== 'timetrial') text(ctx, `+${race.pointsAwarded[s.car.name] || 0}`, lx + lw - 12, ry + 12, 12.5, s.car.isPlayer ? GOLD : DIM, 'right', 800);
+    const ry = y + 142 + i * 21, c = s.car;
+    if (c.isPlayer) rowHi(ctx, lx - 8, ry - 4, lw);
+    text(ctx, `P${s.position}`, lx + 4, ry + 11, 13, c.isPlayer ? GOLD : INK, 'left', 900);
+    ctx.save(); ctx.fillStyle = c.paint.body;
+    ctx.beginPath(); ctx.roundRect(lx + 44, ry + 2, 19, 11, 3); ctx.fill(); ctx.restore();
+    text(ctx, c.name, lx + 72, ry + 11, 12, INK, 'left', 700);
+    text(ctx, c.finished ? formatTime(c.finishTime) : `+${(c.projectedTime - race.standings[0].car.projectedTime).toFixed(2)}s`, lx + 330, ry + 11, 12, DIM, 'right', 700);
+    text(ctx, c.bestLap ? formatTime(c.bestLap) : '--', lx + 420, ry + 11, 11, DIM, 'right', 700);
+    if (race.mode !== 'timetrial') text(ctx, `+${race.pointsAwarded[c.name] || 0}`, lx + lw - 12, ry + 11, 12, c.isPlayer ? GOLD : DIM, 'right', 800);
   });
-  text(ctx, 'TIME', lx + 330, y + 136, 10.5, DIM, 'right', 700);
-  text(ctx, 'BEST LAP', lx + 420, y + 136, 10.5, DIM, 'right', 700);
-  if (race.mode !== 'timetrial') text(ctx, 'PTS', lx + lw - 12, y + 136, 10.5, DIM, 'right', 700);
-
-  // Right: championship table (or time-trial sector card).
-  const rx = x + 628;
-  const rw = w - 628 - 28;
+  const rx = x + 628, rw = w - 628 - 28;
   if (champ) {
-    text(ctx, champDone ? 'FINAL STANDINGS' : 'CHAMPIONSHIP STANDINGS', rx, y + 136, 13, GOLD);
+    text(ctx, champDone ? 'FINAL STANDINGS' : 'CHAMPIONSHIP STANDINGS', rx, y + 132, 13, GOLD);
     const table = seasonStandings(race.season);
-    table.slice(0, 10).forEach((row, i) => {
-      const ry = y + 148 + i * 24;
-      if (row.isPlayer) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(255,217,77,0.15)';
-        ctx.beginPath();
-        ctx.roundRect(rx - 8, ry - 4, rw + 8, 23, 7);
-        ctx.fill();
-        ctx.restore();
-      }
-      text(ctx, `${i + 1}`, rx + 4, ry + 12, 13, row.isPlayer ? GOLD : DIM, 'left', 900);
-      text(ctx, row.name, rx + 34, ry + 12, 12.5, row.isPlayer ? GOLD : INK, 'left', 700);
-      text(ctx, `${row.wins}W`, rx + rw - 86, ry + 12, 11.5, DIM, 'right', 700);
-      text(ctx, `${row.points} PTS`, rx + rw - 4, ry + 12, 12.5, INK, 'right', 800);
+    table.slice(0, 12).forEach((row, i) => {
+      const ry = y + 142 + i * 21;
+      if (row.isPlayer) rowHi(ctx, rx - 8, ry - 4, rw + 8);
+      text(ctx, `${i + 1}`, rx + 4, ry + 11, 12.5, row.isPlayer ? GOLD : DIM, 'left', 900);
+      text(ctx, row.name, rx + 34, ry + 11, 12, row.isPlayer ? GOLD : INK, 'left', 700);
+      text(ctx, `${row.wins}W`, rx + rw - 86, ry + 11, 11, DIM, 'right', 700);
+      text(ctx, `${row.points} PTS`, rx + rw - 4, ry + 11, 12, INK, 'right', 800);
     });
-    if (champDone && table[0]) {
-      text(ctx, table[0].isPlayer ? '🏆 YOU ARE THE LOCKSTEP CHAMPION' : `🏆 CHAMPION: ${table[0].name}`, rx + rw / 2, y + 148 + 10 * 24 + 16, 14, GOLD, 'center', 900);
-    }
+    if (champDone && table[0]) text(ctx, table[0].isPlayer ? '🏆 YOU ARE THE LOCKSTEP CHAMPION' : `🏆 CHAMPION: ${table[0].name}`, rx + rw / 2, y + 142 + 12 * 21 + 14, 14, GOLD, 'center', 900);
   } else {
-    text(ctx, 'SECTOR BESTS', rx, y + 136, 13, GOLD);
+    text(ctx, 'SECTOR BESTS', rx, y + 132, 13, GOLD);
     const p = race.player;
     for (let i = 0; i < 3; i++) {
-      const ry = y + 160 + i * 30;
+      const ry = y + 158 + i * 28;
       text(ctx, `S${i + 1}`, rx + 4, ry, 14, [GOLD, CYAN, '#ff7ab0'][i], 'left', 900);
       text(ctx, p.bestSectors[i] ? `${p.bestSectors[i].toFixed(2)}s` : '--.--', rx + 120, ry, 14, INK, 'right', 800);
       text(ctx, p.sectors[i] ? `LAST ${p.sectors[i].toFixed(2)}s` : '', rx + rw - 4, ry, 12, DIM, 'right', 700);
     }
-    text(ctx, `GHOST LAP ${race.ghost ? formatTime(race.ghost.lapTime) : '--:--.---'}`, rx + 4, y + 160 + 3 * 30 + 8, 13, CYAN, 'left', 800);
-    text(ctx, `PAR ${race.trackDef.parLap}s · ${race.trackDef.corners.join(' · ')}`, rx + 4, y + 160 + 3 * 30 + 32, 10.5, DIM, 'left', 600);
+    text(ctx, `GHOST LAP ${race.ghost ? formatTime(race.ghost.lapTime) : '--:--.---'}`, rx + 4, y + 250, 13, CYAN, 'left', 800);
+    text(ctx, `PAR ${race.trackDef.parLap}s · ${race.trackDef.corners.join(' · ')}`, rx + 4, y + 274, 10.5, DIM, 'left', 600);
   }
-
-  // Stats strip.
   const car = race.player;
-  const stats = [
-    ['YOUR TIME', formatTime(car.finishTime)],
-    ['BEST LAP', car.bestLap ? formatTime(car.bestLap) : '--'],
-    ['TOP SPEED', `${speedKmh(car.topSpeedSeen)} km/h`],
-    ['DRIFT PTS', String(Math.floor(car.driftScore))],
-    ['SHORTCUTS', String(car.shortcutUses)],
-    ['PIT STOPS', String(car.pitStops)],
-  ];
-  const sy = y + 420;
-  stats.forEach(([label, value], i) => {
+  const bestSector = Math.min(...car.bestSectors.filter((s) => s > 0));
+  const sy = y + 408;
+  text(ctx, 'TELEMETRY', x + 28, sy - 6, 12.5, GOLD);
+  [['YOUR TIME', formatTime(car.finishTime)], ['TOP SPEED', `${speedKmh(car.topSpeedSeen)} km/h`], ['MAX CHAIN', `x${car.maxChain}`], ['DAMAGE TAKEN', `${Math.round(car.damageTaken)}%`], ['BEST SECTOR', Number.isFinite(bestSector) ? `${bestSector.toFixed(2)}s` : '--'], ['APEX / OVERBOOST', `${car.apexKisses} / ${car.overboosts}`]].forEach(([label, value], i) => {
     const sx = x + 28 + i * 190;
-    panel(ctx, sx, sy, 178, 54, 'rgba(16,30,46,0.9)');
-    text(ctx, label, sx + 89, sy + 20, 10.5, DIM, 'center', 800);
-    text(ctx, value, sx + 89, sy + 42, 18, INK, 'center', 900);
+    panel(ctx, sx, sy, 178, 52, 'rgba(16,30,46,0.9)');
+    text(ctx, label, sx + 89, sy + 19, 10, DIM, 'center', 800);
+    text(ctx, value, sx + 89, sy + 41, 17.5, INK, 'center', 900);
   });
-
-  // Medals earned this race (14 chips, two rows of seven).
-  const my = sy + 68;
+  const my = sy + 64;
   text(ctx, 'MEDALS', x + 28, my + 4, 12.5, GOLD);
-  const seasonMedals = race.season ? Object.keys(race.season.medals).length : race.medalsEarned.filter((m) => m.done).length;
-  text(ctx, `${seasonMedals}/14 IN THE CABINET`, x + w - 28, my + 4, 11, DIM, 'right', 700);
+  text(ctx, `${race.season ? Object.keys(race.season.medals).length : race.medalsEarned.filter((m) => m.done).length}/16 IN THE CABINET`, x + w - 28, my + 4, 11, DIM, 'right', 700);
   race.medalsEarned.forEach((m, i) => {
-    const col = i % 7;
-    const row = Math.floor(i / 7);
-    const mx = x + 28 + col * 162;
-    const myy = my + 12 + row * 26;
-    ctx.save();
-    ctx.fillStyle = m.done ? 'rgba(255,217,77,0.16)' : 'rgba(255,255,255,0.05)';
-    ctx.beginPath();
-    ctx.roundRect(mx, myy, 154, 21, 6);
-    ctx.fill();
-    ctx.restore();
-    text(ctx, m.done ? '★' : '☆', mx + 8, myy + 15, 11.5, m.done ? GOLD : DIM, 'left', 900);
-    text(ctx, m.name, mx + 24, myy + 15, 9.5, m.done ? INK : DIM, 'left', 700);
+    const mx = x + 28 + (i % 8) * 142, myy = my + 12 + Math.floor(i / 8) * 25;
+    ctx.save(); ctx.fillStyle = m.done ? 'rgba(255,217,77,0.16)' : 'rgba(255,255,255,0.05)';
+    ctx.beginPath(); ctx.roundRect(mx, myy, 134, 20, 6); ctx.fill(); ctx.restore();
+    text(ctx, m.done ? '★' : '☆', mx + 7, myy + 14.5, 11, m.done ? GOLD : DIM, 'left', 900);
+    text(ctx, m.name, mx + 22, myy + 14.5, 8.6, m.done ? INK : DIM, 'left', 700);
   });
-
-  // Contracts + upgrades + footer.
-  const cy = my + 66;
+  const cy = my + 64;
   text(ctx, 'CONTRACTS', x + 28, cy + 4, 12.5, GOLD);
   race.contractDone.forEach((c, i) => {
     const cxp = x + 28 + i * 380;
-    text(ctx, c.done ? '✓' : '✗', cxp, cy + 26, 13, c.done ? GREEN : DIM, 'left', 900);
-    text(ctx, `${c.contract.name} — ${c.contract.desc}`, cxp + 20, cy + 26, 11.5, c.done ? INK : DIM, 'left', 700);
-    text(ctx, c.done ? `+${c.contract.reward} CR` : 'MISSED', cxp + 360, cy + 26, 11, c.done ? GREEN : DIM, 'right', 800);
+    text(ctx, c.done ? '✓' : '✗', cxp, cy + 25, 13, c.done ? GREEN : DIM, 'left', 900);
+    text(ctx, `${c.contract.name} — ${c.contract.desc}`, cxp + 20, cy + 25, 11, c.done ? INK : DIM, 'left', 700);
+    text(ctx, c.done ? `+${c.contract.reward} CR` : 'MISSED', cxp + 360, cy + 25, 11, c.done ? GREEN : DIM, 'right', 800);
   });
-  const upgText = UPGRADES.map((u) => {
-    const tier = race.season ? race.season.upgrades[u.id] || 0 : 0;
-    return `${u.name} ${tier > 0 ? u.tiers[tier - 1].name : 'STOCK'}`;
-  }).join('  ·  ');
-  text(ctx, `GARAGE: ${upgText}`, x + 28, cy + 48, 11.5, CYAN, 'left', 800);
-  const nextLabel = champ && !champDone ? 'ENTER — GARAGE & NEXT ROUND        R — RACE AGAIN        ESC — MENU' : 'ENTER — MENU        R — RACE AGAIN        G — GARAGE';
-  text(ctx, nextLabel, view.width / 2, y + h - 14, 14.5, GOLD, 'center', 800);
+  text(ctx, `GARAGE: ${UPGRADES.map((u) => `${u.icon} T${race.season ? race.season.upgrades[u.id] || 0 : 0}`).join('  ·  ')}`, x + 28, cy + 46, 11.5, CYAN, 'left', 800);
+  text(ctx, champ && !champDone ? 'ENTER — GARAGE & NEXT ROUND        R — RACE AGAIN        ESC — MENU' : 'ENTER — MENU        R — RACE AGAIN        G — GARAGE', view.width / 2, y + h - 12, 14.5, GOLD, 'center', 800);
   ctx.restore();
 }
 
-// ---- Upgrade garage ---------------------------------------------------------
+// ---- Garage -----------------------------------------------------------------
+const UP_X = [44, 448, 852], UP_Y = [206, 404], UP_W = 384, UP_H = 188;
+
 export function upgradeRegions(view) {
   const regions = [];
   UPGRADES.forEach((line, li) => {
-    line.tiers.forEach((tier, ti) => {
-      regions.push({ id: `upg-${line.id}-${ti}`, x: 44 + li * 404, y: 196 + ti * 118, w: 388, h: 104 });
-    });
+    const x = UP_X[li % 3], y = UP_Y[Math.floor(li / 3)];
+    line.tiers.forEach((tier, ti) => regions.push({ id: `upg-${line.id}-${ti}`, x: x + 10, y: y + 44 + ti * 46, w: UP_W - 20, h: 42 }));
   });
-  regions.push({ id: 'upg-done', x: view.width / 2 - 220, y: 572, w: 440, h: 54 });
+  for (let i = 0; i < 10; i++) regions.push({ id: `paint${i}`, x: 560 + i * 40, y: 128, w: 34, h: 30 });
+  regions.push({ id: 'upg-done', x: view.width / 2 - 220, y: 604, w: 440, h: 50 });
   return regions;
 }
 
 export function drawUpgrade(ctx, race, view, ui) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(5,10,16,0.72)';
-  ctx.fillRect(0, 0, view.width, view.height);
+  ctx.save(); ctx.fillStyle = 'rgba(5,10,16,0.72)'; ctx.fillRect(0, 0, view.width, view.height);
   panel(ctx, 24, 24, view.width - 48, view.height - 48, 'rgba(7,14,22,0.97)');
   const champ = race && race.mode === 'championship';
-  text(ctx, 'GARAGE — UPGRADES', view.width / 2, 78, 30, GOLD, 'center', 900);
-  const sub = champ
-    ? `Round ${race.round + 1} done · ${ui.season.credits} credits · next: round ${race.round + 2} of 6`
-    : `${ui.season.credits} credits · upgrades apply to every race`;
-  text(ctx, sub, view.width / 2, 104, 15, DIM, 'center', 700);
-  text(ctx, 'Rivals develop between championship rounds — keep pace.', view.width / 2, 126, 12.5, DIM, 'center', 600);
-
+  text(ctx, 'GARAGE — 18 UPGRADES', 44, 72, 28, GOLD, 'left', 900);
+  text(ctx, champ ? `Round ${race.round + 1} done · ${ui.season.credits} credits · next: round ${race.round + 2} of 6` : `${ui.season.credits} credits · upgrades apply to every race`, 44, 96, 14, DIM, 'left', 700);
+  const paint = PAINTS[ui.season.paint || 0];
+  drawCarHero(ctx, { spec: CARS[ui.carIndex], paint, number: 12, damage: 0 }, 330, 168, 200);
+  text(ctx, `${CARS[ui.carIndex].name} · ${paint.name}`, 330, 186, 13, INK, 'center', 900);
+  text(ctx, 'PAINT (P)', 560, 120, 12, GOLD, 'left', 900);
+  paintSwatches(ctx, 560, 128, ui.season.paint || 0);
+  text(ctx, 'Rivals develop between championship rounds — keep pace.', 560, 178, 12, DIM, 'left', 600);
   UPGRADES.forEach((line, li) => {
-    const x = 44 + li * 404;
-    const owned = ui.season.upgrades[line.id] || 0;
-    text(ctx, `${line.name}  ·  TIER ${owned}/3`, x + 194, 168, 16, GOLD, 'center', 900);
+    const x = UP_X[li % 3], y = UP_Y[Math.floor(li / 3)], owned = ui.season.upgrades[line.id] || 0;
+    panel(ctx, x, y, UP_W, UP_H, 'rgba(12,22,34,0.92)');
+    text(ctx, line.name, x + 14, y + 26, 15, GOLD, 'left', 900);
+    text(ctx, `TIER ${owned}/3`, x + UP_W - 14, y + 26, 12, DIM, 'right', 800);
     line.tiers.forEach((tier, ti) => {
-      const y = 196 + ti * 118;
-      const isOwned = owned > ti;
-      const isNext = owned === ti;
-      const afford = ui.season.credits >= tier.cost;
+      const ty = y + 44 + ti * 46, isOwned = owned > ti, isNext = owned === ti;
       const focused = ui.upgradeFocus && ui.upgradeFocus.line === li && ui.upgradeFocus.tier === ti;
-      panel(ctx, x, y, 388, 104, isOwned ? 'rgba(18,48,36,0.92)' : isNext ? 'rgba(20,44,64,0.95)' : 'rgba(10,18,28,0.75)');
-      if (focused || isNext) {
-        ctx.save();
-        ctx.strokeStyle = focused ? CYAN : GOLD;
-        ctx.lineWidth = focused ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(x, y, 388, 104, 12);
-        ctx.stroke();
-        ctx.restore();
-      }
-      text(ctx, `T${ti + 1}  ${tier.name}`, x + 16, y + 28, 15.5, INK, 'left', 900);
-      text(ctx, tier.desc, x + 16, y + 50, 12, DIM, 'left', 600);
-      if (isOwned) text(ctx, '✓ INSTALLED', x + 372, y + 28, 13, GREEN, 'right', 900);
-      else if (isNext) text(ctx, afford ? `${tier.cost} CR — BUY` : `${tier.cost} CR — NEED MORE`, x + 372, y + 28, 13, afford ? GOLD : RED, 'right', 900);
-      else text(ctx, `${tier.cost} CR`, x + 372, y + 28, 13, DIM, 'right', 800);
-      text(ctx, isOwned ? 'Fitted to your car now.' : isNext ? 'Click or press ENTER to fit.' : `Fit T${ti} first.`, x + 16, y + 76, 11, DIM, 'left', 600);
-      // Tier pips.
-      for (let pIdx = 0; pIdx < 3; pIdx++) {
-        ctx.fillStyle = pIdx < owned ? GREEN : pIdx === ti && isNext ? GOLD : 'rgba(255,255,255,0.16)';
-        ctx.fillRect(x + 16 + pIdx * 22, y + 86, 16, 7);
-      }
+      ctx.save();
+      ctx.fillStyle = isOwned ? 'rgba(18,48,36,0.9)' : isNext ? 'rgba(20,44,64,0.9)' : 'rgba(255,255,255,0.04)';
+      ctx.beginPath(); ctx.roundRect(x + 10, ty, UP_W - 20, 42, 8); ctx.fill();
+      if (focused || isNext) { ctx.strokeStyle = focused ? CYAN : GOLD; ctx.lineWidth = focused ? 2.6 : 1.6; ctx.stroke(); }
+      ctx.restore();
+      text(ctx, `T${ti + 1} ${tier.name}`, x + 20, ty + 18, 12.5, INK, 'left', 900);
+      text(ctx, tier.desc, x + 20, ty + 34, 10.5, DIM, 'left', 600);
+      const afford = ui.season.credits >= tier.cost;
+      text(ctx, isOwned ? '✓ FITTED' : isNext && afford ? `${tier.cost} CR — BUY` : `${tier.cost} CR`, x + UP_W - 20, ty + 25, 12, isOwned ? GREEN : isNext ? (afford ? GOLD : RED) : DIM, 'right', 900);
     });
   });
-
-  ctx.save();
-  ctx.fillStyle = GOLD;
-  ctx.beginPath();
-  ctx.roundRect(view.width / 2 - 220, 572, 440, 54, 12);
-  ctx.fill();
-  ctx.restore();
-  const doneLabel = champ ? `▶  RACE ROUND ${race.round + 2}` : '▶  BACK TO MENU';
-  text(ctx, doneLabel, view.width / 2, 606, 20, '#14181f', 'center', 900);
-  text(ctx, '↑↓←→ choose · ENTER buy · ESC done', view.width / 2, 656, 12.5, DIM, 'center', 600);
-  text(ctx, `BALANCE ${ui.season.credits} CR`, view.width / 2, 680, 13, GOLD, 'center', 800);
+  ctx.save(); ctx.fillStyle = GOLD;
+  ctx.beginPath(); ctx.roundRect(view.width / 2 - 220, 604, 440, 50, 12); ctx.fill(); ctx.restore();
+  text(ctx, champ ? `▶  RACE ROUND ${race.round + 2}` : '▶  BACK TO MENU', view.width / 2, 637, 19, '#14181f', 'center', 900);
+  text(ctx, '↑↓←→ choose · ENTER buy · P paint · ESC done', view.width / 2, 672, 12, DIM, 'center', 600);
   ctx.restore();
 }
